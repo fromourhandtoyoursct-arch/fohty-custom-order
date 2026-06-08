@@ -1,8 +1,8 @@
 /**
  * CSRF middleware — double-submit cookie pattern.
  *
- * - Issues a `csrf` cookie (NOT HttpOnly so client JS can read & include in headers)
- *   on any safe-method request that doesn't already have one.
+ * - Issues a `__Host-csrf` cookie (NOT HttpOnly so client JS can read & include
+ *   in headers) on any safe-method request that doesn't already have one.
  * - On state-changing methods (POST/PUT/PATCH/DELETE), requires the cookie value
  *   to match either `X-CSRF-Token` header or `_csrf` form field.
  * - Mismatch / missing → 403.
@@ -10,11 +10,12 @@
  *   which authenticates via Square signature).
  *
  * Cookie attributes:
- *   - `Secure`, `SameSite=Lax`, `Path=/`, 12h max-age.
- *   - NOT `__Host-` prefixed (would forbid `domain=` and we may need it later,
- *     and `__Host-` prefix requires HttpOnly which we deliberately don't set).
- *   - In production we should also gate `Secure` to HTTPS only — Cloudflare
- *     terminates TLS at edge so every request is HTTPS in prod.
+ *   - `__Host-` prefixed: forbids `domain=`, requires `Secure` + `Path=/`, so a
+ *     compromised sibling subdomain cannot inject a cookie that satisfies the
+ *     double-submit check. (`__Host-` does NOT require HttpOnly, so the cookie
+ *     stays JS-readable for the header path.)
+ *   - `Secure`, `SameSite=Lax`, `Path=/`, 12h max-age. Cloudflare terminates TLS
+ *     at the edge, so every production request is HTTPS.
  */
 import type { Context, Next } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
