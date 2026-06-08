@@ -44,13 +44,6 @@ search.get('/', async (c) => {
             ${!q
               ? html`<div class="search-page-empty">
                   <p>Start typing above to find a set, shape, or palette.</p>
-                  <div class="search-suggest-row search-page-suggest">
-                    <a class="search-suggest" href="/search?q=Almond">Almond</a>
-                    <a class="search-suggest" href="/search?q=Coffin">Coffin</a>
-                    <a class="search-suggest" href="/search?q=Bridal">Bridal</a>
-                    <a class="search-suggest" href="/search?q=Holiday">Holiday</a>
-                    <a class="search-suggest" href="/search?q=Everyday">Everyday</a>
-                  </div>
                 </div>`
               : results.length === 0
                 ? html`<div class="search-page-empty">

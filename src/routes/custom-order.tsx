@@ -70,20 +70,21 @@ customOrder.get('/', (c) => {
 
               <section class="co-step" data-co-pane="1">
                 <h3 class="co-step-head">Let's start with you</h3>
+                <p class="co-required-note">Fields marked with * are required</p>
                 <div class="co-row co-row-2">
                   <div class="co-fld">
                     <label for="co-firstName">First Name <span class="co-req">*</span></label>
-                    <input id="co-firstName" name="firstName" required maxlength="80">
+                    <input id="co-firstName" name="firstName" required maxlength="80" data-co-required>
                   </div>
                   <div class="co-fld">
-                    <label for="co-lastName">Last Name <span class="co-req">*</span></label>
-                    <input id="co-lastName" name="lastName" required maxlength="80">
+                    <label for="co-lastName">Last Name</label>
+                    <input id="co-lastName" name="lastName" maxlength="80">
                   </div>
                 </div>
                 <div class="co-row">
                   <div class="co-fld">
                     <label for="co-email">Email <span class="co-req">*</span></label>
-                    <input id="co-email" name="email" type="email" required maxlength="200" placeholder="you@example.com">
+                    <input id="co-email" name="email" type="email" required maxlength="200" placeholder="you@example.com" data-co-required>
                   </div>
                 </div>
                 <div class="co-row">
@@ -92,27 +93,28 @@ customOrder.get('/', (c) => {
                     <input id="co-phone" name="phone" type="tel" maxlength="40" placeholder="Optional">
                   </div>
                 </div>
+                <p class="co-inline-error" data-co-error hidden>Please fill in the required fields marked above.</p>
               </section>
 
               <section class="co-step" data-co-pane="2" hidden>
                 <h3 class="co-step-head">Pick your nail basics</h3>
                 <div class="co-group">
-                  <label class="co-group-label">Nail Shape <span class="co-req">*</span></label>
+                  <label class="co-group-label">Nail Shape</label>
                   <div class="co-pills">
                     ${SHAPES.map(
                       (s) => html`<label class="co-pill">
-                        <input type="radio" name="shape" value="${s}" required>
+                        <input type="radio" name="shape" value="${s}">
                         <span>${s}</span>
                       </label>`
                     )}
                   </div>
                 </div>
                 <div class="co-group">
-                  <label class="co-group-label">Nail Length <span class="co-req">*</span></label>
+                  <label class="co-group-label">Nail Length</label>
                   <div class="co-pills">
                     ${LENGTHS.map(
                       (s) => html`<label class="co-pill">
-                        <input type="radio" name="length" value="${s}" required>
+                        <input type="radio" name="length" value="${s}">
                         <span>${s}</span>
                       </label>`
                     )}
@@ -217,105 +219,7 @@ customOrder.get('/', (c) => {
               </div>
             </form>
 
-            <script>
-              (function () {
-                var STEP = 1;
-                var TOTAL = 4;
-                var panes = document.querySelectorAll('[data-co-pane]');
-                var labels = document.querySelectorAll('[data-co-label]');
-                var fill = document.querySelector('[data-co-fill]');
-                var nextBtn = document.querySelector('[data-co-next]');
-                var submitBtn = document.querySelector('[data-co-submit]');
-                var prevBtn = document.querySelector('[data-co-prev]');
-                var shopLink = document.querySelector('[data-co-back-shop]');
-
-                function show(n) {
-                  STEP = n;
-                  panes.forEach(function (p) {
-                    var on = parseInt(p.dataset.coPane, 10) === n;
-                    p.hidden = !on;
-                  });
-                  labels.forEach(function (l) {
-                    var i = parseInt(l.dataset.coLabel, 10);
-                    l.classList.toggle('co-state-on', i === n);
-                    l.classList.toggle('co-state-done', i < n);
-                    l.classList.toggle('co-state-off', i > n);
-                  });
-                  fill.style.width = Math.round(n / TOTAL * 100) + '%';
-                  if (n === 1) { prevBtn.hidden = true; shopLink.hidden = false; }
-                  else { prevBtn.hidden = false; shopLink.hidden = true; }
-                  if (n === TOTAL) { nextBtn.hidden = true; submitBtn.hidden = false; }
-                  else { nextBtn.hidden = false; submitBtn.hidden = true; }
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }
-                function validateStep(n) {
-                  var pane = document.querySelector('[data-co-pane="' + n + '"]');
-                  if (!pane) return true;
-                  var ok = true;
-                  pane.querySelectorAll('input[required]').forEach(function (el) {
-                    if (!el.reportValidity()) ok = false;
-                  });
-                  return ok;
-                }
-                nextBtn.addEventListener('click', function () {
-                  if (!validateStep(STEP)) return;
-                  if (STEP < TOTAL) show(STEP + 1);
-                });
-                prevBtn.addEventListener('click', function () {
-                  if (STEP > 1) show(STEP - 1);
-                });
-
-                // Conditional finger builder
-                document.querySelectorAll('[data-uniformity]').forEach(function (input) {
-                  input.addEventListener('change', function () {
-                    var show = input.value === 'No, I want variety' && input.checked;
-                    var builder = document.querySelector('[data-co-finger]');
-                    if (builder) builder.hidden = !show;
-                  });
-                });
-
-                // File upload (client-side: capture names only)
-                var fileInput = document.querySelector('[data-co-files]');
-                var drop = document.querySelector('[data-co-drop]');
-                var tags = document.querySelector('[data-co-photo-tags]');
-                var hidden = document.querySelector('[data-co-photo-names]');
-                var photoList = [];
-                function renderPhotos() {
-                  if (!tags) return;
-                  tags.innerHTML = photoList.map(function (name, i) {
-                    return '<span class="co-photo-tag">' + name.replace(/[&<>"]/g, function (c) {
-                      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
-                    }) + '<button type="button" class="co-photo-rm" data-co-rm="' + i + '" aria-label="Remove">×</button></span>';
-                  }).join('');
-                  hidden.value = photoList.join('|');
-                }
-                function addFiles(files) {
-                  Array.from(files || []).forEach(function (f) { photoList.push(f.name); });
-                  renderPhotos();
-                }
-                if (fileInput) fileInput.addEventListener('change', function (e) { addFiles(e.target.files); });
-                if (drop) {
-                  drop.addEventListener('dragover', function (e) { e.preventDefault(); drop.classList.add('on'); });
-                  drop.addEventListener('dragleave', function () { drop.classList.remove('on'); });
-                  drop.addEventListener('drop', function (e) {
-                    e.preventDefault();
-                    drop.classList.remove('on');
-                    addFiles(e.dataTransfer && e.dataTransfer.files);
-                  });
-                }
-                if (tags) {
-                  tags.addEventListener('click', function (e) {
-                    var btn = e.target.closest('[data-co-rm]');
-                    if (!btn) return;
-                    var i = parseInt(btn.dataset.coRm, 10);
-                    photoList.splice(i, 1);
-                    renderPhotos();
-                  });
-                }
-
-                show(1);
-              })();
-            </script>
+            <script src="/js/custom-order.js" defer></script>
           </div>
         </section>`,
     })
@@ -395,7 +299,7 @@ customOrder.post('/submit', async (c) => {
   };
   const photoNames = get('photo_names').split('|').filter(Boolean).slice(0, 12);
 
-  if (!firstName || !lastName || !email || !shape || !length) {
+  if (!firstName || !email) {
     return c.redirect('/custom-order?error=missing_fields', 303);
   }
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
@@ -456,7 +360,7 @@ customOrder.post('/submit', async (c) => {
 
 function errorMessage(code: string): string {
   switch (code) {
-    case 'missing_fields': return 'Please fill in the required fields (name, email, shape, length).';
+    case 'missing_fields': return 'Please fill in your first name and email.';
     case 'invalid_email': return 'Please enter a valid email address.';
     case 'rate_limited': return 'Whoa — too many submissions. Please try again in an hour or email us directly at FromOurHandToYours.CT@gmail.com.';
     default: return 'Something went wrong. Please try again.';
@@ -521,7 +425,7 @@ function buildCustomerEmail(p: { firstName: string; ref: string }): string {
         <p style="font-size:15px;line-height:1.55;">We've received your custom order brief (<strong>${esc(p.ref)}</strong>) and we're so excited to create something just for you.</p>
         <p style="font-size:15px;line-height:1.55;">We'll be in touch within 1 to 2 business days to talk through your design and get things started.</p>
         <p style="font-size:15px;line-height:1.55;">Have inspiration photos? Just reply to this email with images and we'll add them to your brief.</p>
-        <p style="font-style:italic;color:#5C8B6E;margin-top:32px;font-family:Georgia,serif;">With love,<br>From Our Hand To Yours</p>
+        <p style="font-style:italic;color:#96c8aa;margin-top:32px;font-family:Georgia,serif;">With love,<br>From Our Hand To Yours</p>
       </td></tr>
     </table>
   </body></html>`;

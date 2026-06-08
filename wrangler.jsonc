@@ -26,9 +26,9 @@
     "SQUARE_API_BASE": "https://connect.squareup.com",
     "SQUARE_VERSION": "2026-04-16",
     "SQUARE_LOCATION_ID": "L412VQTRM7RXB",
-    "SITE_ORIGIN": "https://fromourhandtoyours.store",
-    "WEBHOOK_NOTIFICATION_URL": "https://fromourhandtoyours.store/api/webhooks/square",
-    "EMAIL_FROM": "noreply@fromourhandtoyours.store",
+    "SITE_ORIGIN": "https://fromourhandtoyours.com",
+    "WEBHOOK_NOTIFICATION_URL": "https://fromourhandtoyours.com/api/webhooks/square",
+    "EMAIL_FROM": "noreply@fromourhandtoyours.com",
     "EMAIL_FROM_NAME": "From Our Hand To Yours"
   },
   "triggers": {

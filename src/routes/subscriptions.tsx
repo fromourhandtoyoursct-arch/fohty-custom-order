@@ -33,7 +33,7 @@ function applyStep(n: string, title: string, body: string) {
   </details>`;
 }
 
-const check = html`<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="#5C8B6E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3 3 7-7"></path></svg>`;
+const check = html`<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="#96c8aa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3 3 7-7"></path></svg>`;
 
 subs.get('/', async (c) => {
   let plans: Awaited<ReturnType<typeof listSubscriptionPlans>> = [];
@@ -90,11 +90,9 @@ subs.get('/', async (c) => {
               ], { p3: 50, t3: 150, p6: 45, t6: 270 }, true)}
             </div>
 
-            ${plans.length === 0
-              ? html`<p class="hint" style="text-align:center;margin-top:24px;">Subscriptions are activating soon. Take the style quiz now and we'll have your first set ready.</p>`
-              : !isAuth
-                ? html`<p class="hint" style="text-align:center;margin-top:24px;">You'll need to <a href="/login?return_to=/subscriptions">sign in</a> to subscribe.</p>`
-                : ''}
+            ${plans.length > 0 && !isAuth
+              ? html`<p class="hint" style="text-align:center;margin-top:24px;">You'll need to <a href="/login?return_to=/subscriptions">sign in</a> to subscribe.</p>`
+              : ''}
 
             ${plans.length > 0
               ? html`<details class="subs-direct">
@@ -110,33 +108,37 @@ subs.get('/', async (c) => {
           </div>
         </section>
 
-        <script>
-          (function () {
-            var btns = document.querySelectorAll('.subs-toggle-btn');
-            function setCommit(months) {
-              btns.forEach(function (b) {
-                var on = b.dataset.commit === String(months);
-                b.classList.toggle('on', on);
-                b.setAttribute('aria-selected', on ? 'true' : 'false');
-              });
-              document.querySelectorAll('[data-pricing]').forEach(function (card) {
-                card.querySelectorAll('[data-price-' + months + ']').forEach(function (el) { el.hidden = false; });
-                var other = months === '3' ? '6' : '3';
-                card.querySelectorAll('[data-price-' + other + ']').forEach(function (el) { el.hidden = true; });
-              });
-            }
-            btns.forEach(function (b) { b.addEventListener('click', function () { setCommit(b.dataset.commit); }); });
-            setCommit('3');
-          })();
-        </script>
+        <section class="subs-paths" id="choose-experience">
+          <div class="wrap">
+            <h2 class="subs-paths-head">Choose your experience.</h2>
+            <p class="subs-paths-sub">Two ways to get your unique set — pick the path that fits you.</p>
+            <div class="subs-paths-grid">
+              <a class="subs-path-card" data-subs-path="hands-on" href="/custom-order">
+                <span class="subs-path-eyebrow">Hands-on</span>
+                <h3 class="subs-path-title">I Know What I Want</h3>
+                <p class="subs-path-desc">Tell us exactly what to make. Pick your shape, length, palette, and design.</p>
+                <span class="subs-path-link">Start a custom order →</span>
+              </a>
+              <a class="subs-path-card" data-subs-path="hands-off" href="/style-quiz">
+                <span class="subs-path-eyebrow">Hands-off</span>
+                <h3 class="subs-path-title">Nail Tech's Pick</h3>
+                <p class="subs-path-desc">Take the style quiz and our licensed nail tech curates a set just for you.</p>
+                <span class="subs-path-link">Take the quiz →</span>
+              </a>
+            </div>
+          </div>
+        </section>
+
+        <script src="/js/subscriptions.js" defer></script>
 
         <section class="subs-gift" id="gift">
           <div class="wrap" style="max-width: 920px;">
             <h2 class="subs-gift-head">Give the Gift of Great Nails</h2>
             <p class="subs-gift-sub">Know someone who deserves a little something special? Gift a single set or a full subscription. We'll send a branded digital gift card on the date you choose.</p>
+            ${giftBannerFor(String(c.req.query('gift') ?? '').trim().slice(0, 20))}
             <div class="subs-gift-cards">
-              ${renderGiftDetails('set', token)}
-              ${renderGiftDetails('subscription', token)}
+              ${renderGiftCard('set', token)}
+              ${renderGiftCard('subscription', token)}
             </div>
 
           </div>
@@ -160,18 +162,18 @@ subs.get('/', async (c) => {
             <div class="subs-info" id="shipping">
               <h2 class="subs-info-head">Shipping</h2>
               <div class="subs-info-grid">
-                <div class="subs-info-card">
+                <div class="subs-info-card subs-info-card-static">
                   <h4>Standard Shipping</h4>
                   <p class="subs-info-price">$5.99</p>
                   <p>Delivered in 3 to 7 business days.</p>
                 </div>
-                <div class="subs-info-card">
+                <div class="subs-info-card subs-info-card-static">
                   <h4>Rush Shipping</h4>
                   <p class="subs-info-price">$14.99</p>
                   <p>Ships next business day, priority delivery.</p>
                 </div>
               </div>
-              <p class="subs-info-note">Ready-made sets ship within 1 to 2 business days after your order is confirmed. Custom orders ship within 3 to 5 business days. All orders receive tracking information via email once shipped.</p>
+              <p class="subs-info-note">Ready-made sets ship within 1 to 2 business days after your order is confirmed. Custom orders ship within 3 to 5 business days. All orders receive tracking information via email once shipped. You'll choose your shipping speed at checkout.</p>
             </div>
 
             <div class="subs-info" id="returns">
@@ -244,7 +246,7 @@ function pricingCard(id: string, name: string, desc: string, perks: string[], pr
     <ul class="subs-perks">
       ${perks.map((p) => html`<li>${check}<span>${p}</span></li>`)}
     </ul>
-    <a class="subs-cta" href="/style-quiz?plan=${id}">Choose ${name}</a>
+    <a class="subs-cta" data-subs-cta data-plan="${id}" href="#choose-experience">Choose ${name}</a>
   </article>`;
 }
 
@@ -273,77 +275,46 @@ function renderDirectPlanCard(plan: Awaited<ReturnType<typeof listSubscriptionPl
   </article>`;
 }
 
-function renderGiftDetails(kind: 'set' | 'subscription', token: string) {
+function renderGiftCard(kind: 'set' | 'subscription', token: string) {
   const title = kind === 'set' ? 'Gift a Set' : 'Gift a Subscription';
   const desc = kind === 'set'
     ? 'One handcrafted set, their choice of design.'
     : '3 or 6 months of fresh nails delivered monthly.';
   const priceLabel = kind === 'set' ? 'From $40' : 'From $120';
 
-  return html`<details class="subs-gift-card">
-    <summary>
-      <span class="subs-gift-card-head">
-        <span class="subs-gift-card-title">${title}</span>
-        <span class="subs-gift-card-desc">${desc}</span>
-        <span class="subs-gift-from">${priceLabel}</span>
-      </span>
+  return html`<div class="subs-gift-card" data-gift-card="${kind}">
+    <div class="subs-gift-card-trigger" data-gift-toggle>
+      <h4>${title}</h4>
+      <p>${desc}</p>
+      <span class="subs-gift-from">${priceLabel}</span>
       <span class="subs-gift-card-toggle" aria-hidden="true">+</span>
-    </summary>
-    <form class="gift-inline-form" method="post" action="/gift-cards/gift">
+    </div>
+    <form class="gift-inline-form" data-gift-form method="post" action="/subscriptions/gift" hidden>
       <input type="hidden" name="_csrf" value="${token}">
       <input type="hidden" name="kind" value="${kind}">
-
-      <div class="gift-section">
-        <div class="gift-section-label">Gift options</div>
-        <div class="gift-tier-row">
-          <label class="gift-tier"><input type="radio" name="tier" value="classic" required checked><span><span class="gift-tier-name">Classic</span><span class="gift-tier-price">${kind === 'set' ? '$40' : '$120'}</span></span></label>
-          <label class="gift-tier"><input type="radio" name="tier" value="luxe"><span><span class="gift-tier-name">Luxe</span><span class="gift-tier-price">${kind === 'set' ? '$50' : '$150'}</span></span></label>
-        </div>
-        ${kind === 'subscription'
-          ? html`<div class="gift-tier-row" style="margin-top:10px;">
-              <label class="gift-tier gift-tier-sm"><input type="radio" name="commitment" value="3" required checked><span><span class="gift-tier-name">3 months</span></span></label>
-              <label class="gift-tier gift-tier-sm"><input type="radio" name="commitment" value="6"><span><span class="gift-tier-name">6 months · Save more</span></span></label>
-            </div>`
-          : ''}
+      <div class="fld">
+        <label for="gift-${kind}-sender">Your Name *</label>
+        <input id="gift-${kind}-sender" name="sender_name" required maxlength="120">
       </div>
-
-      <div class="gift-section">
-        <div class="gift-section-label">From</div>
-        <div class="fld-row">
-          <div class="fld"><label>Your name</label><input name="sender_name" required maxlength="120" placeholder="Your full name"></div>
-          <div class="fld"><label>Your email</label><input name="sender_email" type="email" required maxlength="200" placeholder="you@example.com"></div>
-        </div>
+      <div class="fld">
+        <label for="gift-${kind}-rname">Recipient's Name *</label>
+        <input id="gift-${kind}-rname" name="recipient_name" required maxlength="120">
       </div>
-
-      <div class="gift-section">
-        <div class="gift-section-label">To</div>
-        <div class="fld-row">
-          <div class="fld"><label>Recipient's name</label><input name="recipient_name" required maxlength="120" placeholder="Their name"></div>
-          <div class="fld"><label>Recipient's email</label><input name="recipient_email" type="email" required maxlength="200" placeholder="them@there.com"></div>
-        </div>
-        <div class="fld"><label>Send gift notification on</label><input name="delivery_date" type="date"></div>
-        <div class="fld"><label>Personal message (optional)</label><textarea name="message" rows="3" maxlength="500" placeholder="A short note…"></textarea></div>
+      <div class="fld">
+        <label for="gift-${kind}-remail">Recipient's Email *</label>
+        <input id="gift-${kind}-remail" name="recipient_email" type="email" required maxlength="200">
       </div>
-
-      ${kind === 'set'
-        ? html`<div class="gift-section">
-            <div class="gift-section-label">Ship to recipient</div>
-            <div class="fld"><label>Street address</label><input name="ship_street" maxlength="160" placeholder="123 Main St"></div>
-            <div class="fld-row">
-              <div class="fld"><label>Apt, suite, unit</label><input name="ship_apt" maxlength="60" placeholder="Optional"></div>
-              <div class="fld"><label>City</label><input name="ship_city" maxlength="80"></div>
-            </div>
-            <div class="fld-row">
-              <div class="fld"><label>State</label><input name="ship_state" maxlength="2"></div>
-              <div class="fld"><label>ZIP</label><input name="ship_zip" maxlength="12"></div>
-            </div>
-          </div>`
-        : html`<p class="gift-note">No shipping needed — your recipient gets a branded digital gift card by email, and they choose where to ship each set when they redeem it.</p>`}
-
-      <button type="submit" class="subs-cta-sm gift-submit">Continue to payment →</button>
-      <p class="gift-dual-note">A gift notification and a receipt will be emailed to <strong>both you and your recipient</strong> on the date you choose.</p>
+      <div class="fld">
+        <label for="gift-${kind}-date">Delivery Date</label>
+        <input id="gift-${kind}-date" name="deliver_on" type="date">
+      </div>
+      <div class="fld">
+        <label for="gift-${kind}-msg">Personal Message</label>
+        <textarea id="gift-${kind}-msg" name="message" rows="3" maxlength="500"></textarea>
+      </div>
+      <button type="submit" class="gift-submit-btn">Send This Gift</button>
     </form>
-  </details>`;
+  </div>`;
 }
 
 
@@ -408,6 +379,109 @@ subs.post('/contact', async (c) => {
   return c.redirect('/subscriptions?contact=sent#contact', 303);
 });
 
+subs.post('/gift', async (c) => {
+  const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'unknown';
+  const rl = await consume(c.env, { name: 'subs-gift-ip', limit: 5, periodSec: 3600 }, ip).catch(() => null);
+  if (rl && !rl.allowed) {
+    return c.redirect('/subscriptions?gift=rate_limited#gift', 303);
+  }
+
+  const form = await c.req.parseBody();
+  const kind = String(form.kind ?? '').trim() === 'subscription' ? 'subscription' : 'set';
+  const sender = String(form.sender_name ?? '').trim().slice(0, 120);
+  const recipientName = String(form.recipient_name ?? '').trim().slice(0, 120);
+  const recipientEmail = String(form.recipient_email ?? '').trim().slice(0, 200);
+  const deliverOn = String(form.deliver_on ?? '').trim().slice(0, 20);
+  const message = String(form.message ?? '').trim().slice(0, 500);
+
+  if (!sender || !recipientName || !recipientEmail) {
+    return c.redirect('/subscriptions?gift=missing#gift', 303);
+  }
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(recipientEmail)) {
+    return c.redirect('/subscriptions?gift=invalid_email#gift', 303);
+  }
+
+  // Fixed-price gifts per the brand spec: $40 (set) / $120 (subscription).
+  const amount = kind === 'subscription' ? 12000 : 4000;
+  const lineName = kind === 'subscription' ? 'Gift a Subscription' : 'Gift a Set';
+
+  // Build the Square payment link. We use ad-hoc line items rather than catalog SKUs
+  // so the studio doesn't need to maintain "Gift a Set" / "Gift a Subscription" SKUs.
+  // Metadata travels with the order to the webhook so the recipient email is fired
+  // after payment clears.
+  const idem = (await sha256Hex(`gift|${kind}|${sender}|${recipientEmail}|${deliverOn}|${Date.now()}`)).slice(0, 40);
+  let paymentLinkUrl = '';
+  try {
+    const resp = await squareFetch<{ payment_link?: { url: string } }>(c.env, '/v2/online-checkout/payment-links', {
+      method: 'POST',
+      idempotencyKey: idem,
+      body: {
+        order: {
+          location_id: c.env.SQUARE_LOCATION_ID,
+          reference_id: idem,
+          line_items: [
+            {
+              name: lineName,
+              quantity: '1',
+              base_price_money: { amount, currency: 'USD' },
+              note: `For ${recipientName} <${recipientEmail}>`,
+            },
+          ],
+          metadata: {
+            fothy_kind: kind === 'subscription' ? 'gift_subscription' : 'gift_set',
+            gift_sender_name: sender,
+            gift_recipient_name: recipientName,
+            gift_recipient_email: recipientEmail,
+            gift_deliver_on: deliverOn,
+            gift_message: message.slice(0, 250), // Square metadata value cap
+          },
+        },
+        checkout_options: {
+          redirect_url: `${c.env.SITE_ORIGIN}/checkout/return?gift=1`,
+          ask_for_shipping_address: false,
+          allow_tipping: false,
+          enable_coupon: false,
+          enable_loyalty: false,
+        },
+      },
+    });
+    paymentLinkUrl = resp.payment_link?.url ?? '';
+  } catch (err) {
+    console.warn('subs.gift.checkout.failed', { error: err instanceof Error ? err.message : String(err) });
+    return c.redirect('/subscriptions?gift=checkout_failed#gift', 303);
+  }
+  if (!paymentLinkUrl) {
+    return c.redirect('/subscriptions?gift=checkout_failed#gift', 303);
+  }
+
+  // Notify the studio of the pending gift purchase (audit trail; the payment webhook
+  // will fire the recipient email once Square confirms payment).
+  const studioHtml = `<!DOCTYPE html><html><body style="font-family:Helvetica,Arial,sans-serif;color:#2c4a38;background:#F5F0E8;padding:40px;">
+    <table style="max-width:560px;margin:0 auto;background:#fefdfb;border-radius:12px;padding:32px;border:1px solid #b8d4c4;">
+      <tr><td>
+        <h1 style="font-family:Georgia,serif;font-size:22px;margin:0 0 16px;color:#2c4a38;">Gift purchase started — ${lineName}</h1>
+        <p style="font-size:14px;margin:0 0 6px;"><strong>From:</strong> ${escapeHtml(sender)}</p>
+        <p style="font-size:14px;margin:0 0 6px;"><strong>To:</strong> ${escapeHtml(recipientName)} &lt;${escapeHtml(recipientEmail)}&gt;</p>
+        <p style="font-size:14px;margin:0 0 6px;"><strong>Amount:</strong> ${formatMoneyCents(amount)}</p>
+        ${deliverOn ? `<p style="font-size:14px;margin:0 0 6px;"><strong>Deliver on:</strong> ${escapeHtml(deliverOn)}</p>` : ''}
+        ${message ? `<hr style="border:none;border-top:1px solid #b8d4c4;margin:16px 0;"><p style="font-size:14px;line-height:1.6;white-space:pre-wrap;color:#2c4a38;">${escapeHtml(message)}</p>` : ''}
+        <p style="font-size:12px;color:#8aa898;margin-top:18px;">Awaiting payment confirmation from Square.</p>
+      </td></tr>
+    </table>
+  </body></html>`;
+
+  c.executionCtx.waitUntil(
+    sendEmail(c.env, {
+      to: 'FromOurHandToYours.CT@gmail.com',
+      subject: `Gift purchase started — ${lineName} for ${recipientName}`,
+      html: studioHtml,
+    }).catch((err) => console.warn('subs.gift.email.failed', err instanceof Error ? err.message : String(err)))
+  );
+
+  // Send sender straight to Square to pay.
+  return c.redirect(paymentLinkUrl, 303);
+});
+
 subs.post('/subscribe', requireAuth, async (c) => {
   const userId = c.get('user_id')!;
   const form = await c.req.parseBody();
@@ -467,6 +541,25 @@ subs.post('/subscribe', requireAuth, async (c) => {
   if (!url) return c.redirect('/subscriptions?error=checkout', 303);
   return c.redirect(url, 303);
 });
+
+function giftBannerFor(state: string) {
+  if (state === 'sent') {
+    return html`<div class="subs-contact-banner subs-contact-banner-ok" style="max-width:560px;margin:0 auto 18px;">Thanks — your gift request is on its way. We'll be in touch shortly to confirm and arrange delivery.</div>`;
+  }
+  if (state === 'missing') {
+    return html`<div class="subs-contact-banner subs-contact-banner-err" style="max-width:560px;margin:0 auto 18px;">Please fill in your name, the recipient's name, and their email.</div>`;
+  }
+  if (state === 'invalid_email') {
+    return html`<div class="subs-contact-banner subs-contact-banner-err" style="max-width:560px;margin:0 auto 18px;">That recipient email address doesn't look right. Please double-check it.</div>`;
+  }
+  if (state === 'rate_limited') {
+    return html`<div class="subs-contact-banner subs-contact-banner-err" style="max-width:560px;margin:0 auto 18px;">You've sent a lot of gift requests recently. Please try again in an hour.</div>`;
+  }
+  if (state === 'checkout_failed') {
+    return html`<div class="subs-contact-banner subs-contact-banner-err" style="max-width:560px;margin:0 auto 18px;">We couldn't reach our payment processor. Please try again — if it keeps happening, email noreply@fromourhandtoyours.com.</div>`;
+  }
+  return '';
+}
 
 function contactBannerFor(state: string) {
   if (state === 'sent') {

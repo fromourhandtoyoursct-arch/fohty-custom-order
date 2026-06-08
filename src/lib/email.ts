@@ -74,9 +74,9 @@ export function magicLinkEmail(env: Env, magicUrl: string): { subject: string; h
         <h1 style="font-family:Georgia,serif;font-size:24px;margin:0 0 16px;color:#2c4a38;">Sign in to ${escapeHtml(env.EMAIL_FROM_NAME)}</h1>
         <p style="font-size:15px;line-height:1.55;">Click the button below to sign in. This link is valid for 15 minutes and can only be used once.</p>
         <p style="text-align:center;margin:28px 0;">
-          <a href="${escapeAttr(magicUrl)}" style="display:inline-block;background:#5C8B6E;color:#fefdfb;padding:14px 28px;border-radius:6px;text-decoration:none;font-weight:500;">Sign in</a>
+          <a href="${escapeAttr(magicUrl)}" style="display:inline-block;background:#96c8aa;color:#fefdfb;padding:14px 28px;border-radius:6px;text-decoration:none;font-weight:500;">Sign in</a>
         </p>
-        <p style="font-size:13px;color:#5a7a68;">Or copy and paste this URL into your browser:<br><span style="word-break:break-all;color:#5C8B6E;">${escapeHtml(magicUrl)}</span></p>
+        <p style="font-size:13px;color:#5a7a68;">Or copy and paste this URL into your browser:<br><span style="word-break:break-all;color:#96c8aa;">${escapeHtml(magicUrl)}</span></p>
         <p style="font-size:13px;color:#8aa898;margin-top:24px;">If you didn't request this email, you can safely ignore it.</p>
       </td></tr>
     </table>

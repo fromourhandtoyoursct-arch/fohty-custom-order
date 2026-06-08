@@ -98,9 +98,9 @@ export async function sweepAbandonedCarts(env: Env): Promise<{ scanned: number; 
           <p style="font-size:15px;line-height:1.55;">We saved your cart so you can finish whenever you're ready.</p>
           <p style="font-size:15px;"><strong>Subtotal:</strong> ${total}</p>
           <p style="text-align:center;margin:28px 0;">
-            <a href="${recoveryUrl}" style="display:inline-block;background:#5C8B6E;color:#fefdfb;padding:14px 28px;border-radius:6px;text-decoration:none;font-weight:500;">Return to my cart</a>
+            <a href="${recoveryUrl}" style="display:inline-block;background:#96c8aa;color:#fefdfb;padding:14px 28px;border-radius:6px;text-decoration:none;font-weight:500;">Return to my cart</a>
           </p>
-          <p style="font-size:12px;color:#8aa898;margin-top:32px;">Don't want these emails? <a href="${env.SITE_ORIGIN}/unsubscribe/${token}" style="color:#5C8B6E;">Unsubscribe</a>.</p>
+          <p style="font-size:12px;color:#8aa898;margin-top:32px;">Don't want these emails? <a href="${env.SITE_ORIGIN}/unsubscribe/${token}" style="color:#96c8aa;">Unsubscribe</a>.</p>
         </td></tr>
       </table>
     </body></html>`;

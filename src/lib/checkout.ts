@@ -16,7 +16,7 @@
  *   - PCI scope: 0 — no card data crosses our Worker.
  */
 import { sha256Hex } from './crypto';
-import { squareFetch } from './square';
+import { squareFetch, SquareApiError } from './square';
 import { ensureUserHasSquareCustomer } from './customers';
 import type { Cart, Env, HydratedCart } from '../types';
 
@@ -34,15 +34,17 @@ export interface CreatePaymentLinkResponse {
   errors?: unknown;
 }
 
-export async function buildIdempotencyKey(cart: Cart, hydrated: HydratedCart): Promise<string> {
-  // Stable hash over (cart_id, version, sorted lines incl. live unit price + currency).
+export async function buildIdempotencyKey(cart: Cart, hydrated: HydratedCart, shippingMethod?: string): Promise<string> {
+  // Stable hash over (cart_id, version, sorted lines incl. live unit price + currency, shipping method).
   // Including price defends against reusing an old Payment Link if Square's price changed.
+  // Including shipping method ensures a fresh payment link when the buyer changes shipping speed.
   // Hex truncated to 40 chars to fit Square's reference_id constraint.
   const lineSig = hydrated.lines
     .map((l) => `${l.variation_id}:${l.qty}:${l.unit_price_cents}:${l.currency}`)
     .sort()
     .join('|');
-  return (await sha256Hex(`${cart.id}|v${cart.version}|${lineSig}`)).slice(0, 40);
+  const ship = shippingMethod ? `|s:${shippingMethod}` : '';
+  return (await sha256Hex(`${cart.id}|v${cart.version}|${lineSig}${ship}`)).slice(0, 40);
 }
 
 export interface CheckoutResult {
@@ -53,18 +55,57 @@ export interface CheckoutResult {
   reused: boolean;
 }
 
+export type CheckoutErrorField = 'email' | 'address' | 'zip' | 'state' | 'name' | 'phone' | undefined;
+
 export class CheckoutError extends Error {
-  constructor(public readonly code: 'empty' | 'invalid' | 'square_failure', message: string) {
+  constructor(
+    public readonly code: 'empty' | 'invalid' | 'square_failure' | 'email_invalid' | 'address_invalid',
+    message: string,
+    public readonly field: CheckoutErrorField = undefined
+  ) {
     super(message);
     this.name = 'CheckoutError';
   }
+}
+
+function classifySquareError(err: SquareApiError): { code: CheckoutError['code']; field: CheckoutErrorField; message: string } {
+  for (const e of err.errors) {
+    if (e.code === 'INVALID_EMAIL_ADDRESS') {
+      return { code: 'email_invalid', field: 'email', message: 'That email address was rejected by our payment processor. Please double-check it and try again.' };
+    }
+    if (e.code === 'INVALID_PHONE_NUMBER') {
+      return { code: 'invalid', field: 'phone', message: 'That phone number was rejected. Please check and try again.' };
+    }
+    if (e.code === 'INVALID_POSTAL_CODE' || e.code === 'INVALID_ZIPCODE') {
+      return { code: 'address_invalid', field: 'zip', message: 'That ZIP code looks invalid. Please check it and try again.' };
+    }
+    if (e.code === 'INVALID_ADDRESS' || (e.field && /address|locality|postal|administrative/.test(e.field))) {
+      return { code: 'address_invalid', field: 'address', message: 'We couldn\'t validate that shipping address. Please check the street, city, state, and ZIP.' };
+    }
+  }
+  return { code: 'square_failure', field: undefined, message: 'Something went wrong creating your payment link. Please try again — if it keeps happening, email noreply@fromourhandtoyours.com.' };
+}
+
+export interface BuyerAddressInput {
+  first_name?: string;
+  last_name?: string;
+  address_line_1?: string;
+  locality?: string;
+  administrative_district_level_1?: string;
+  postal_code?: string;
 }
 
 export async function createCheckoutLink(
   env: Env,
   cart: Cart,
   hydrated: HydratedCart,
-  opts: { userId?: number; redirectPath?: string; buyerEmail?: string } = {}
+  opts: {
+    userId?: number;
+    redirectPath?: string;
+    buyerEmail?: string;
+    shippingMethod?: 'standard' | 'rush' | string;
+    buyerAddress?: BuyerAddressInput;
+  } = {}
 ): Promise<CheckoutResult> {
   if (hydrated.lines.length === 0) {
     throw new CheckoutError('empty', 'Your cart is empty.');
@@ -76,7 +117,11 @@ export async function createCheckoutLink(
     throw new CheckoutError('invalid', 'Invalid total.');
   }
 
-  const idempotencyKey = await buildIdempotencyKey(cart, hydrated);
+  const shippingMethod = opts.shippingMethod === 'rush' ? 'rush' : 'standard';
+  const shippingCents = shippingMethod === 'rush' ? 1499 : 599;
+  const shippingLabel = shippingMethod === 'rush' ? 'Rush Shipping' : 'Standard Shipping';
+
+  const idempotencyKey = await buildIdempotencyKey(cart, hydrated, shippingMethod);
 
   // Step 1: short-circuit if we already created a link for this exact cart state.
   const existing = await env.DB.prepare(
@@ -137,29 +182,54 @@ export async function createCheckoutLink(
     }
   }
 
+  const cartLineItems = hydrated.lines.map((l) => ({
+    catalog_object_id: l.variation_id,
+    quantity: String(l.qty),
+  }));
+  const shippingLineItem = {
+    name: shippingLabel,
+    quantity: '1',
+    base_price_money: { amount: shippingCents, currency: hydrated.lines[0]?.currency || 'USD' },
+  };
+
+  const addr = opts.buyerAddress;
+  const addressForSquare = addr && addr.address_line_1
+    ? {
+        ...(addr.first_name ? { first_name: addr.first_name } : {}),
+        ...(addr.last_name ? { last_name: addr.last_name } : {}),
+        address_line_1: addr.address_line_1,
+        ...(addr.locality ? { locality: addr.locality } : {}),
+        ...(addr.administrative_district_level_1 ? { administrative_district_level_1: addr.administrative_district_level_1 } : {}),
+        ...(addr.postal_code ? { postal_code: addr.postal_code } : {}),
+        country: 'US',
+      }
+    : undefined;
+
+  const prePopulated: Record<string, unknown> = {};
+  if (opts.buyerEmail) prePopulated.buyer_email = opts.buyerEmail;
+  if (addressForSquare) prePopulated.buyer_address = addressForSquare;
+
   const body: Record<string, unknown> = {
     order: {
       location_id: env.SQUARE_LOCATION_ID,
       reference_id: idempotencyKey,
       ...(customerId ? { customer_id: customerId } : {}),
-      line_items: hydrated.lines.map((l) => ({
-        catalog_object_id: l.variation_id,
-        quantity: String(l.qty),
-      })),
+      line_items: [...cartLineItems, shippingLineItem],
       metadata: {
         fothy_cart_id: cart.id,
         fothy_attempt_id: idempotencyKey,
+        fothy_shipping_method: shippingMethod,
         ...(opts.userId ? { fothy_user_id: String(opts.userId) } : {}),
       },
     },
     checkout_options: {
       redirect_url: redirectUrl,
-      ask_for_shipping_address: true,
+      ask_for_shipping_address: !addressForSquare,
       allow_tipping: false,
       enable_coupon: true,
       enable_loyalty: false,
     },
-    ...(opts.buyerEmail ? { pre_populated_data: { buyer_email: opts.buyerEmail } } : {}),
+    ...(Object.keys(prePopulated).length ? { pre_populated_data: prePopulated } : {}),
   };
 
   let resp: CreatePaymentLinkResponse;
@@ -171,6 +241,10 @@ export async function createCheckoutLink(
     });
   } catch (err) {
     await env.DB.prepare(`UPDATE checkout_attempts SET status='failed', updated_at=unixepoch() WHERE idempotency_key = ?`).bind(idempotencyKey).run();
+    if (err instanceof SquareApiError) {
+      const cls = classifySquareError(err);
+      throw new CheckoutError(cls.code, cls.message, cls.field);
+    }
     throw new CheckoutError('square_failure', err instanceof Error ? err.message : String(err));
   }
 

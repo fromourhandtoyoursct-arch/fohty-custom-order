@@ -6,4 +6,4 @@ Disallow: /auth/
 Disallow: /checkout
 Disallow: /cart
 
-Sitemap: https://fromourhandtoyours.store/sitemap.xml
+Sitemap: https://fromourhandtoyours.com/sitemap.xml

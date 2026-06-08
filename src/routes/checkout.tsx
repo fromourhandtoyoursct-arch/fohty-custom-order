@@ -11,6 +11,30 @@ import type { Env, HonoVars } from '../types';
 
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 
+const SHIPPING_STANDARD_CENTS = 599;
+const SHIPPING_RUSH_CENTS = 1499;
+function shippingCentsFor(method: string): number {
+  return method === 'rush' ? SHIPPING_RUSH_CENTS : SHIPPING_STANDARD_CENTS;
+}
+function shippingLabelFor(method: string): string {
+  return method === 'rush' ? 'Rush Shipping' : 'Standard Shipping';
+}
+
+function errorMessageFor(code: string): string | null {
+  switch (code) {
+    case 'email_invalid':
+      return "That email address wasn't accepted. Please double-check it — Square needs a real, deliverable address (no @example.com).";
+    case 'address_invalid':
+      return "We couldn't validate your shipping address. Please check the street, city, state, and ZIP and try again.";
+    case 'invalid':
+      return 'Some of the details you entered look invalid. Please review them and try again.';
+    case 'square_failure':
+      return "We hit a snag creating your payment link. Please try again. If it keeps happening, email noreply@fromourhandtoyours.com.";
+    default:
+      return null;
+  }
+}
+
 const checkout = new Hono<{ Bindings: Env; Variables: HonoVars }>();
 
 /** GET /checkout — Guest / Sign-in chooser, then order review */
@@ -22,7 +46,7 @@ checkout.get('/', async (c) => {
   const signedIn = !!c.get('user_id');
   const mode = String(c.req.query('mode') ?? '');
   const token = csrfToken(c);
-  const shippingCents = hydrated.subtotal_cents >= 6000 ? 0 : 600;
+  const shippingCents = SHIPPING_STANDARD_CENTS;
   const totalCents = hydrated.subtotal_cents + shippingCents;
 
   // Default: chooser screen
@@ -108,8 +132,14 @@ checkout.get('/', async (c) => {
     );
   }
 
-  // Guest 3-step flow: Contact → Address → Payment
+  // Guest 4-step flow: Contact → Address → Shipping → Payment
   if (mode === 'guest') {
+    const errorCode = String(c.req.query('error') ?? '');
+    const errorField = String(c.req.query('field') ?? '');
+    const errorMsg = errorMessageFor(errorCode);
+    const initialStep = errorCode === 'email_invalid'
+      ? 1
+      : (errorCode === 'address_invalid' ? 2 : 1);
     return c.html(
       Layout({
         c,
@@ -121,6 +151,11 @@ checkout.get('/', async (c) => {
                 <span class="eyebrow">Checkout · Guest</span>
                 <h1>Where should we send it?</h1>
               </div>
+              ${errorMsg
+                ? html`<div class="co-error-banner" role="alert" data-co-error-banner data-error-field="${errorField}" data-initial-step="${initialStep}">
+                    <strong>We couldn't continue.</strong> ${errorMsg}
+                  </div>`
+                : ''}
               <div class="co-grid">
                 <div class="co-main">
                   <div class="co-step-nav">
@@ -128,17 +163,20 @@ checkout.get('/', async (c) => {
                     <div class="co-step-labels">
                       <span class="co-step-label on" data-step-label="1">1 · Contact</span>
                       <span class="co-step-label" data-step-label="2">2 · Address</span>
-                      <span class="co-step-label" data-step-label="3">3 · Payment</span>
+                      <span class="co-step-label" data-step-label="3">3 · Shipping</span>
+                      <span class="co-step-label" data-step-label="4">4 · Payment</span>
                     </div>
                   </div>
 
                   <form class="co-guest-form" method="post" action="/checkout">
                     <input type="hidden" name="_csrf" value="${token}">
                     <input type="hidden" name="mode" value="guest">
+                    <input type="hidden" name="shipping_method" value="standard" data-ship-method-input>
 
                     <section class="co-step-pane on" data-step-pane="1">
                       <span class="eyebrow">Guest checkout</span>
                       <h2 class="co-review-head">What's your email?</h2>
+                      <p class="co-signin-link">Already have an account? <a href="/login?return_to=%2Fcheckout%3Fmode%3Dsignin">Sign in</a></p>
                       <div class="fld"><label for="co-email">Email</label>
                         <input id="co-email" name="email" type="email" required maxlength="200" placeholder="you@there.com">
                       </div>
@@ -160,26 +198,48 @@ checkout.get('/', async (c) => {
                         <div class="fld"><label for="co-last">Last name</label><input id="co-last" name="last_name" required maxlength="80"></div>
                       </div>
                       <div class="fld"><label for="co-addr">Address</label><input id="co-addr" name="address" required maxlength="200"></div>
-                      <div class="fld-row">
+                      <div class="fld-row fld-row-city">
                         <div class="fld"><label for="co-city">City</label><input id="co-city" name="city" required maxlength="80"></div>
+                        <div class="fld"><label for="co-state">State</label><input id="co-state" name="state" required maxlength="2" minlength="2" autocapitalize="characters" pattern="[A-Za-z]{2}" placeholder="CA"></div>
                         <div class="fld"><label for="co-zip">ZIP</label><input id="co-zip" name="zip" required maxlength="12"></div>
                       </div>
-                      <p class="co-hint" style="color:var(--ink-2);">We'll confirm and complete shipping on the Square checkout page.</p>
+                      <p class="co-hint" style="color:var(--ink-2);">We'll confirm details on the Square checkout page.</p>
                       <div class="co-step-nav-row">
                         <button type="button" class="btn btn-secondary" data-step-prev="1">Back</button>
-                        <button type="button" class="btn btn-primary" data-step-next="3">Continue to payment</button>
+                        <button type="button" class="btn btn-primary" data-step-next="3">Continue to shipping</button>
                       </div>
                     </section>
 
                     <section class="co-step-pane" data-step-pane="3" hidden>
+                      <span class="eyebrow">Shipping method</span>
+                      <h2 class="co-review-head">How fast do you want it?</h2>
+                      <div class="co-ship-grid">
+                        <div class="co-ship-card on" data-ship-choose="standard" tabindex="0" role="button" aria-pressed="true">
+                          <h4>Standard Shipping</h4>
+                          <p class="co-ship-price">$5.99</p>
+                          <p class="co-ship-desc">Delivered in 3 to 7 business days.</p>
+                        </div>
+                        <div class="co-ship-card" data-ship-choose="rush" tabindex="0" role="button" aria-pressed="false">
+                          <h4>Rush Shipping</h4>
+                          <p class="co-ship-price">$14.99</p>
+                          <p class="co-ship-desc">Ships next business day, priority delivery.</p>
+                        </div>
+                      </div>
+                      <div class="co-step-nav-row">
+                        <button type="button" class="btn btn-secondary" data-step-prev="2">Back</button>
+                        <button type="button" class="btn btn-primary" data-step-next="4">Continue to payment</button>
+                      </div>
+                    </section>
+
+                    <section class="co-step-pane" data-step-pane="4" hidden>
                       <span class="eyebrow">Payment</span>
                       <h2 class="co-review-head">One last step.</h2>
                       <div class="co-review-box">
                         <p>You'll complete payment on our secure Square page. We never see your card number — promise.</p>
-                        <button type="submit" class="btn btn-primary btn-lg btn-block" ${hydrated.any_unavailable ? 'disabled aria-disabled="true"' : ''}>Pay ${formatMoneyCents(totalCents)} on Square →</button>
+                        <button type="submit" class="btn btn-primary btn-lg btn-block" data-pay-btn data-base-total="${hydrated.subtotal_cents}" ${hydrated.any_unavailable ? 'disabled aria-disabled="true"' : ''}>Pay ${formatMoneyCents(totalCents)} on Square →</button>
                       </div>
                       <div class="co-step-nav-row" style="margin-top:12px;">
-                        <button type="button" class="btn btn-ghost btn-sm" data-step-prev="2">Back</button>
+                        <button type="button" class="btn btn-ghost btn-sm" data-step-prev="3">Back</button>
                       </div>
                     </section>
                   </form>
@@ -192,42 +252,7 @@ checkout.get('/', async (c) => {
               </div>
             </div>
 
-            <script>
-              (function () {
-                var panes = document.querySelectorAll('[data-step-pane]');
-                var labels = document.querySelectorAll('[data-step-label]');
-                function show(step) {
-                  panes.forEach(function (p) {
-                    var on = p.dataset.stepPane === String(step);
-                    p.hidden = !on;
-                    p.classList.toggle('on', on);
-                  });
-                  labels.forEach(function (l) {
-                    var n = parseInt(l.dataset.stepLabel, 10);
-                    l.classList.toggle('on', n === parseInt(step, 10));
-                    l.classList.toggle('done', n < parseInt(step, 10));
-                  });
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }
-                document.querySelectorAll('[data-step-next]').forEach(function (btn) {
-                  btn.addEventListener('click', function () {
-                    var form = btn.closest('form');
-                    if (!form) return;
-                    // Validate fields in the current pane.
-                    var pane = btn.closest('[data-step-pane]');
-                    var invalid = false;
-                    pane.querySelectorAll('input[required]').forEach(function (el) {
-                      if (!el.reportValidity()) invalid = true;
-                    });
-                    if (invalid) return;
-                    show(btn.dataset.stepNext);
-                  });
-                });
-                document.querySelectorAll('[data-step-prev]').forEach(function (btn) {
-                  btn.addEventListener('click', function () { show(btn.dataset.stepPrev); });
-                });
-              })();
-            </script>
+            <script src="/js/checkout.js" defer></script>
           </section>`,
       })
     );
@@ -283,10 +308,10 @@ function renderSidebar(hydrated: { lines: Array<{ image_url?: string | null; ite
         <div class="co-side-price">${formatMoneyCents(l.line_subtotal_cents)}</div>
       </div>`
     )}
-    <div class="co-side-row co-side-row-muted"><span>Subtotal</span><span>${formatMoneyCents(hydrated.subtotal_cents)}</span></div>
-    <div class="co-side-row co-side-row-muted"><span>Shipping</span><span>${shippingCents === 0 ? 'Free' : formatMoneyCents(shippingCents)}</span></div>
+    <div class="co-side-row co-side-row-muted"><span>Subtotal</span><span data-side-subtotal="${hydrated.subtotal_cents}">${formatMoneyCents(hydrated.subtotal_cents)}</span></div>
+    <div class="co-side-row co-side-row-muted"><span>Shipping</span><span data-side-shipping>${formatMoneyCents(shippingCents)}</span></div>
     <div class="co-side-row co-side-row-muted"><span>Tax</span><span>Calculated at checkout</span></div>
-    <div class="co-side-total"><span>Total</span><span>${formatMoneyCents(totalCents)}</span></div>
+    <div class="co-side-total"><span>Total</span><span data-side-total>${formatMoneyCents(totalCents)}</span></div>
   </aside>`;
 }
 
@@ -309,18 +334,51 @@ checkout.post('/', async (c) => {
   const form = await c.req.parseBody().catch(() => ({}));
   const submittedEmail = String((form as any).email ?? '').trim().toLowerCase();
   const optIn = String((form as any).newsletter_opt_in ?? '') === '1';
-  const buyerEmail = EMAIL_RE.test(submittedEmail) ? submittedEmail : undefined;
+  let buyerEmail = EMAIL_RE.test(submittedEmail) ? submittedEmail : undefined;
+  // Signed-in checkouts don't include an email field — look it up so the order-confirmation
+  // webhook has somewhere to send the receipt.
+  const userId = c.get('user_id');
+  if (!buyerEmail && userId) {
+    const u = await c.env.DB.prepare(`SELECT email FROM users WHERE id = ?`).bind(userId).first<{ email: string }>().catch(() => null);
+    if (u?.email && EMAIL_RE.test(u.email)) buyerEmail = u.email.toLowerCase();
+  }
+  const shippingMethod = String((form as any).shipping_method ?? '').trim() === 'rush' ? 'rush' : 'standard';
+  const buyerAddress = {
+    first_name: String((form as any).first_name ?? '').trim().slice(0, 80),
+    last_name: String((form as any).last_name ?? '').trim().slice(0, 80),
+    address_line_1: String((form as any).address ?? '').trim().slice(0, 200),
+    locality: String((form as any).city ?? '').trim().slice(0, 80),
+    administrative_district_level_1: String((form as any).state ?? '').trim().toUpperCase().slice(0, 2),
+    postal_code: String((form as any).zip ?? '').trim().slice(0, 12),
+  };
 
   if (buyerEmail) {
     c.executionCtx.waitUntil(captureCartEmail(c.env, cartId, buyerEmail, optIn).catch(() => undefined));
   }
 
   try {
-    const result = await createCheckoutLink(c.env, cart, hydrated, { userId: c.get('user_id'), buyerEmail });
+    const result = await createCheckoutLink(c.env, cart, hydrated, {
+      userId,
+      buyerEmail,
+      shippingMethod,
+      buyerAddress: buyerAddress.address_line_1 ? buyerAddress : undefined,
+    });
     return c.redirect(result.paymentLinkUrl, 303);
   } catch (err) {
     if (err instanceof CheckoutError) {
-      console.warn('checkout.failed', { code: err.code, message: err.message });
+      console.warn('checkout.failed', { code: err.code, message: err.message, field: err.field });
+      const mode = String((form as any).mode ?? 'guest');
+      // Validation-style errors: send the buyer back to the right step on the checkout page.
+      if (err.code === 'email_invalid' || err.code === 'address_invalid' || err.code === 'invalid') {
+        const params = new URLSearchParams({ mode, error: err.code });
+        if (err.field) params.set('field', err.field);
+        return c.redirect(`/checkout?${params.toString()}`, 303);
+      }
+      // Genuine Square outage: keep buyer on checkout, show retry banner.
+      if (err.code === 'square_failure') {
+        return c.redirect(`/checkout?mode=${encodeURIComponent(mode)}&error=square_failure`, 303);
+      }
+      // empty / invalid cart conditions: back to cart.
       return c.redirect(`/cart?error=${encodeURIComponent(err.code)}`, 303);
     }
     throw err;

@@ -47,7 +47,7 @@ CLOUDFLARE_ACCOUNT_ID=... npm run deploy
 
 - [ ] Production access token issued (Square Developer Dashboard → My Apps → Production → Credentials)
 - [ ] Production location ID matches `SQUARE_LOCATION_ID` in `wrangler.jsonc` (currently `L412VQTRM7RXB`)
-- [ ] Webhook subscription created with URL `https://fromourhandtoyours.store/api/webhooks/square` (set after DNS cutover) and signature key set as the `SQUARE_WEBHOOK_SIGNATURE_KEY` secret
+- [ ] Webhook subscription created with URL `https://fromourhandtoyours.com/api/webhooks/square` and signature key set as the `SQUARE_WEBHOOK_SIGNATURE_KEY` secret
 - [ ] Webhook events subscribed:
   - order.created, order.updated, order.fulfillment.updated
   - payment.created, payment.updated
@@ -66,13 +66,13 @@ CLOUDFLARE_ACCOUNT_ID=... npm run deploy
 - [ ] D1 database `fothy` created (currently `a4302383-d088-41bf-adbe-196e61938683`)
 - [ ] KV namespaces `CACHE` and `SESSIONS` created and bound
 - [ ] Secrets set (see above)
-- [ ] DNS cutover: point `fromourhandtoyours.store` and `www.fromourhandtoyours.store` to Cloudflare, add a Worker route binding to the `fothy` worker
+- [ ] Custom domains `fromourhandtoyours.com` and `www.fromourhandtoyours.com` bound to the `fothy` worker (`wrangler` custom-domains or dashboard)
 - [ ] Square Online site (the old hosted store) unpublished or DNS no longer points to it
 - [ ] Cron triggers active (verified in dashboard → Triggers → Cron)
 
 ### 3. Resend
 
-- [ ] Domain verified for `fromourhandtoyours.store` (DKIM/SPF records added in Cloudflare DNS)
+- [ ] Domain verified for `fromourhandtoyours.com` (DKIM/SPF records added in Cloudflare DNS)
 - [ ] `EMAIL_FROM` and `EMAIL_FROM_NAME` in `wrangler.jsonc` match a verified sender
 
 ### 4. Smoke test pre-launch

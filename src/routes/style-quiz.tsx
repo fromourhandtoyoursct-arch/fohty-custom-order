@@ -4,7 +4,7 @@ import { Layout } from '../views/layout';
 import { csrfToken } from '../lib/csrf';
 import { consume } from '../lib/rate-limit';
 import { sendEmail } from '../lib/email';
-import { getCatalog, primaryImageUrl, startingPriceCents } from '../lib/catalog';
+// catalog fetch removed — the redundant "inventory" pane was dropped from this page.
 import type { Env, HonoVars } from '../types';
 
 const styleQuiz = new Hono<{ Bindings: Env; Variables: HonoVars }>();
@@ -30,12 +30,6 @@ styleQuiz.get('/', async (c) => {
   const plan = String(c.req.query('plan') ?? '').toLowerCase();
   const tier = plan === 'luxe' ? TIER_DATA.luxe : TIER_DATA.classic;
   const tierKey = plan === 'luxe' ? 'luxe' : 'classic';
-  const snap = await getCatalog(c.env, { waitUntil: c.executionCtx.waitUntil.bind(c.executionCtx) });
-  // Split inventory by simple rule: Luxe = $42+, Classic = under $42.
-  const inventory = snap.items.filter((it) => {
-    const cents = startingPriceCents(it);
-    return tierKey === 'luxe' ? cents >= 4200 : cents < 4200;
-  }).slice(0, 24);
 
   return c.html(
     Layout({
@@ -58,8 +52,7 @@ styleQuiz.get('/', async (c) => {
             <form class="sq-form" method="post" action="/style-quiz/submit" data-sq-form>
               <input type="hidden" name="_csrf" value="${csrfToken(c)}">
               <input type="hidden" name="plan" value="${tierKey}">
-              <input type="hidden" name="mode" value="" data-sq-mode>
-              <input type="hidden" name="sku_id" value="" data-sq-sku>
+              <input type="hidden" name="mode" value="techpick" data-sq-mode>
               <input type="hidden" name="commitment" value="" data-sq-commit>
               <input type="hidden" name="shape" value="" data-sq-ans-shape>
               <input type="hidden" name="length" value="" data-sq-ans-length>
@@ -70,80 +63,12 @@ styleQuiz.get('/', async (c) => {
               <input type="hidden" name="colors" value="" data-sq-ans-colors>
               <input type="hidden" name="shipping" value="standard" data-sq-shipping>
 
-              <!-- EXPERIENCE -->
-              <div class="sq-pane on" data-sq-pane="experience">
-                <div class="sq-head">
-                  <h1 class="sq-title">How do you want your sets chosen?</h1>
-                  <p class="sq-sub">Browse the studio inventory and pick exactly what you want, or let our nail tech curate a set built around your style profile.</p>
-                </div>
-                <div class="sq-cards-col">
-                  <button type="button" class="sq-card" data-sq-pick-mode="inventory">
-                    <div class="sq-card-body">
-                      <div class="sq-card-title">Choose from our inventory</div>
-                      <div class="sq-card-sub">Pick a ready-to-ship set from the studio. New designs added all the time.</div>
-                    </div>
-                    <span class="sq-radio" aria-hidden="true"></span>
-                  </button>
-                  <button type="button" class="sq-card" data-sq-pick-mode="techpick">
-                    <div class="sq-card-body">
-                      <div class="sq-card-title">Nail Tech's Pick</div>
-                      <div class="sq-card-sub">Take a quick style quiz. Your nail tech curates each set based on your answers.</div>
-                    </div>
-                    <span class="sq-radio" aria-hidden="true"></span>
-                  </button>
-                </div>
-                <div class="sq-nav">
-                  <span></span>
-                  <button type="button" class="sq-next" data-sq-go="next" disabled>Continue</button>
-                </div>
-              </div>
-
-              <!-- INVENTORY -->
-              <div class="sq-pane" data-sq-pane="inventory" hidden>
-                <div class="sq-head">
-                  <h1 class="sq-title">Choose your set</h1>
-                  <p class="sq-sub">${tierKey === 'luxe' ? 'Luxe sets — nail art, multi-technique, premium finishes. Pulled live from the studio.' : 'Classic sets — solids, glazes, simple line work. Pulled live from the studio.'}</p>
-                  <p class="sq-meta">${inventory.length} sets in stock · adding more weekly</p>
-                </div>
-                <div class="sq-inv-grid">
-                  ${inventory.map((it) => {
-                    const img = primaryImageUrl(snap, it);
-                    return html`<button type="button" class="sq-inv-card" data-sq-pick-sku="${it.id}" data-sq-sku-name="${esc(it.name)}">
-                      <div class="sq-inv-img">
-                        ${img ? html`<img src="${img}" alt="" loading="lazy" width="240" height="300">` : html`<div class="sq-inv-fallback"></div>`}
-                      </div>
-                      <div class="sq-inv-meta">
-                        <div class="sq-inv-name">${it.name}</div>
-                      </div>
-                      <span class="sq-inv-check" aria-hidden="true">✓</span>
-                    </button>`;
-                  })}
-                </div>
-                <div class="sq-nav">
-                  <button type="button" class="sq-back" data-sq-go="back">← Back</button>
-                  <button type="button" class="sq-next" data-sq-go="next" disabled>Continue</button>
-                </div>
-              </div>
-
-              <!-- INV-COMMIT -->
-              <div class="sq-pane" data-sq-pane="inv-commit" hidden>
-                <div class="sq-result">
-                  <span class="sq-result-badge">Your First Set</span>
-                  <h2 class="sq-result-name" data-sq-sku-show>—</h2>
-                </div>
-                ${commitBlock(tierKey, tier)}
-                <div class="sq-nav">
-                  <button type="button" class="sq-back" data-sq-go="back">← Back</button>
-                  <button type="button" class="sq-next" data-sq-go="next" disabled>Add to Cart</button>
-                </div>
-              </div>
-
               <!-- Q1 SHAPE -->
-              <div class="sq-pane" data-sq-pane="q1" hidden>
+              <div class="sq-pane on" data-sq-pane="q1">
                 <div class="sq-head"><h2 class="sq-q">Pick a nail shape</h2><p class="sq-sub">Any preference? "Not sure" is a perfectly fine answer.</p></div>
                 <div class="sq-pills">${SHAPES.map((s) => html`<button type="button" class="sq-pill" data-sq-q="shape" data-sq-val="${s}">${s}</button>`)}</div>
                 <div class="sq-nav">
-                  <button type="button" class="sq-back" data-sq-go="back">← Back</button>
+                  <span></span>
                   <button type="button" class="sq-next" data-sq-go="next" disabled>Next</button>
                 </div>
               </div>
@@ -442,7 +367,7 @@ styleQuiz.post('/submit', async (c) => {
               <h1 style="font-family:Georgia,serif;font-size:24px;margin:0 0 16px;color:#2c4a38;">You're all set, ${esc(first)}!</h1>
               <p style="font-size:15px;line-height:1.55;">We've received your ${esc(plan)} subscription brief and we'll have your first set ready soon.</p>
               <p style="font-size:15px;line-height:1.55;">We'll reach out within 1-2 business days to walk you through the next steps before any charges.</p>
-              <p style="font-style:italic;color:#5C8B6E;margin-top:32px;font-family:Georgia,serif;">With love,<br>From Our Hand To Yours</p>
+              <p style="font-style:italic;color:#96c8aa;margin-top:32px;font-family:Georgia,serif;">With love,<br>From Our Hand To Yours</p>
             </td></tr>
           </table>
         </body></html>`,
@@ -483,8 +408,8 @@ function esc(s: string): string {
 function quizScript(): string {
   // Vanilla JS to drive the state machine. Kept inline so we don't ship a separate file.
   return `(function () {
-    var state = { mode: '', sku: '', skuName: '', commit: '', shape: '', length: '', type: '', tone: '', design: '', scope: '', colors: [] };
-    var STEP = 'experience';
+    var state = { mode: 'techpick', commit: '', shape: '', length: '', type: '', tone: '', design: '', scope: '', colors: [] };
+    var STEP = 'q1';
     var TIER = ${JSON.stringify(TIER_DATA)};
     var plan = (document.querySelector('input[name="plan"]') || {}).value || 'classic';
     var tier = TIER[plan];
@@ -494,9 +419,6 @@ function quizScript(): string {
 
     function paneFor(s) { return document.querySelector('[data-sq-pane="' + s + '"]'); }
     function nextOf(s) {
-      if (s === 'experience') return state.mode === 'inventory' ? 'inventory' : 'q1';
-      if (s === 'inventory') return 'inv-commit';
-      if (s === 'inv-commit') return 'cart';
       if (s === 'q1') return 'q2';
       if (s === 'q2') return 'q3';
       if (s === 'q3') return state.type === 'solid' ? 'q4a' : 'q4b';
@@ -509,9 +431,7 @@ function quizScript(): string {
       return s;
     }
     function prevOf(s) {
-      if (s === 'inventory') return 'experience';
-      if (s === 'inv-commit') return 'inventory';
-      if (s === 'q1') return 'experience';
+      if (s === 'q1') return 'q1';
       if (s === 'q2') return 'q1';
       if (s === 'q3') return 'q2';
       if (s === 'q4a') return 'q3';
@@ -519,20 +439,17 @@ function quizScript(): string {
       if (s === 'q5') return 'q4b';
       if (s === 'q6') return state.type === 'solid' ? 'q4a' : 'q5';
       if (s === 'profile') return 'q6';
-      if (s === 'cart') return state.mode === 'inventory' ? 'inv-commit' : 'profile';
+      if (s === 'cart') return 'profile';
       if (s === 'checkout') return 'cart';
       return s;
     }
-    function totalSteps() { return state.mode === 'inventory' ? 4 : (state.type === 'design' ? 9 : 8); }
     function stepIndex(s) {
-      var inv = ['experience','inventory','inv-commit','cart','checkout'];
-      var qp = ['experience','q1','q2','q3','q4a','q4b','q5','q6','profile','cart','checkout'];
-      if (state.mode === 'inventory') return inv.indexOf(s);
+      var qp = ['q1','q2','q3','q4a','q4b','q5','q6','profile','cart','checkout'];
       return qp.indexOf(s);
     }
     function updateProgress() {
       var fill = document.querySelector('[data-sq-fill]');
-      var t = state.mode === 'inventory' ? 5 : 11;
+      var t = 10;
       var i = Math.max(0, stepIndex(STEP));
       fill.style.width = Math.round(i / t * 100) + '%';
     }
@@ -549,9 +466,6 @@ function quizScript(): string {
       if (s === 'cart') renderCart();
     }
     function canNext() {
-      if (STEP === 'experience') return !!state.mode;
-      if (STEP === 'inventory') return !!state.sku;
-      if (STEP === 'inv-commit') return !!state.commit;
       if (STEP === 'q1') return !!state.shape;
       if (STEP === 'q2') return !!state.length;
       if (STEP === 'q3') return !!state.type;
@@ -569,32 +483,7 @@ function quizScript(): string {
       if (btn) btn.disabled = !canNext();
     }
 
-    // Mode picker
-    document.querySelectorAll('[data-sq-pick-mode]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        state.mode = b.dataset.sqPickMode;
-        setHidden('mode', state.mode);
-        b.closest('.sq-cards-col').querySelectorAll('.sq-card').forEach(function (c) { c.classList.remove('on'); c.querySelector('.sq-radio').classList.remove('on'); });
-        b.classList.add('on'); b.querySelector('.sq-radio').classList.add('on');
-        refreshNext();
-      });
-    });
-
-    // SKU picker
-    document.querySelectorAll('[data-sq-pick-sku]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        state.sku = b.dataset.sqPickSku;
-        state.skuName = b.dataset.sqSkuName;
-        setHidden('sku', state.sku);
-        document.querySelectorAll('[data-sq-pick-sku]').forEach(function (c) { c.classList.remove('on'); });
-        b.classList.add('on');
-        var label = document.querySelector('[data-sq-sku-show]');
-        if (label) label.textContent = state.skuName;
-        refreshNext();
-      });
-    });
-
-    // Commit picker (handles both inv-commit and profile panes)
+    // Commit picker (handles profile pane)
     document.querySelectorAll('[data-sq-commit-pick]').forEach(function (b) {
       b.addEventListener('click', function () {
         state.commit = b.dataset.sqCommitPick;
@@ -711,18 +600,14 @@ function quizScript(): string {
       var period = state.commit === '3' ? '3 months' : '6 months';
       var p = tier[state.commit === '6' ? 'p6' : 'p3'];
       var ship = document.querySelector('input[name="shipping"]').value === 'rush' ? 14.99 : 5.99;
-      if (nameEl) nameEl.textContent = state.mode === 'inventory'
-        ? ('First set: ' + state.skuName + ' — ' + tier.name + ' (' + period + ')')
-        : ("Nail Tech's Pick — " + tier.name + ' (' + period + ')');
-      if (specsEl) specsEl.textContent = state.mode === 'inventory'
-        ? '24 nails · sizes XS to XL'
-        : (state.shape + ' · ' + state.length + ' · ' + profileName() + ' · ' + state.colors.length + ' color preference' + (state.colors.length === 1 ? '' : 's'));
+      if (nameEl) nameEl.textContent = "Nail Tech's Pick — " + tier.name + ' (' + period + ')';
+      if (specsEl) specsEl.textContent = state.shape + ' · ' + state.length + ' · ' + profileName() + ' · ' + state.colors.length + ' color preference' + (state.colors.length === 1 ? '' : 's');
       if (priceEl) priceEl.innerHTML = '$' + p.perSet + '<span>/set</span>';
       if (subEl) subEl.textContent = '$' + p.total.toFixed(2);
       if (shipEl) shipEl.textContent = '$' + ship.toFixed(2);
       if (totalEl) totalEl.textContent = '$' + (p.total + ship).toFixed(2);
     }
-    show('experience');
+    show('q1');
   })();`;
 }
 

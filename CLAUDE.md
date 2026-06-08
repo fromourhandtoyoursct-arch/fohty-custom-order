@@ -264,7 +264,7 @@ Background: #3d6b4f
 - Repository: GitHub (connected to Cloudflare for auto-deploy)
 - Workflow: `wrangler versions upload` → preview URL → approval → `wrangler versions deploy`
 - NEVER auto-promote. Always wait for approval.
-- Domain: fromourhandtoyours.store (DNS cutover from Square pending)
+- Domain: fromourhandtoyours.com (active in Cloudflare; .store deprecated)
 - Preview domain: fothy.fromourhandtoyours-ct.workers.dev
 
 ---

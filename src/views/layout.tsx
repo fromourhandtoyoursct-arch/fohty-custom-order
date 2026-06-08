@@ -31,7 +31,7 @@ export function Layout({ c, title, description, canonical, children }: LayoutPro
   <meta property="og:description" content="${desc}">
   <meta property="og:type" content="website">
   <meta property="og:url" content="${canon}">
-  <meta name="theme-color" content="#5C8B6E">
+  <meta name="theme-color" content="#96c8aa">
   <meta name="csrf-token" content="${token}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -88,18 +88,7 @@ export function Layout({ c, title, description, canonical, children }: LayoutPro
           </svg>
         </button>
       </form>
-      <div class="search-body" data-search-body>
-        <div class="search-empty" data-search-empty>
-          <div class="search-empty-label">Try</div>
-          <div class="search-suggest-row">
-            <a class="search-suggest" href="/search?q=Almond">Almond</a>
-            <a class="search-suggest" href="/search?q=Coffin">Coffin</a>
-            <a class="search-suggest" href="/search?q=Bridal">Bridal</a>
-            <a class="search-suggest" href="/search?q=Holiday">Holiday</a>
-            <a class="search-suggest" href="/search?q=Everyday">Everyday</a>
-          </div>
-        </div>
-      </div>
+      <div class="search-body" data-search-body></div>
     </div>
   </div>
 

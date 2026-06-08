@@ -152,12 +152,12 @@ function giftCardEmailHtml(args: { recipientName: string; senderName: string; gi
         <h1 style="font-family:Georgia,serif;font-size:24px;color:#2c4a38;">A gift just for you</h1>
         ${recipientName ? `<p>Hi ${escape(recipientName)},</p>` : ''}
         ${senderName ? `<p><strong>${escape(senderName)}</strong> sent you a ${formatMoneyCents(amount)} gift card.</p>` : `<p>You've received a ${formatMoneyCents(amount)} gift card.</p>`}
-        ${giftMessage ? `<blockquote style="border-left:3px solid #5C8B6E;padding:8px 14px;color:#5a7a68;font-style:italic;">${escape(giftMessage)}</blockquote>` : ''}
+        ${giftMessage ? `<blockquote style="border-left:3px solid #96c8aa;padding:8px 14px;color:#5a7a68;font-style:italic;">${escape(giftMessage)}</blockquote>` : ''}
         <div style="margin:28px 0;padding:18px;background:#eef5f1;border-radius:8px;text-align:center;">
           <div style="font-size:12px;color:#5a7a68;text-transform:uppercase;letter-spacing:0.05em;">Your gift card code</div>
           <div style="font-family:monospace;font-size:22px;color:#2c4a38;margin-top:8px;letter-spacing:0.05em;">${escape(gan)}</div>
         </div>
-        <p style="font-size:14px;">Use this code on the payment page during checkout at <a href="${env.SITE_ORIGIN}" style="color:#5C8B6E;">${env.SITE_ORIGIN}</a>.</p>
+        <p style="font-size:14px;">Use this code on the payment page during checkout at <a href="${env.SITE_ORIGIN}" style="color:#96c8aa;">${env.SITE_ORIGIN}</a>.</p>
         <p style="font-size:12px;color:#8aa898;margin-top:24px;">Keep this email safe — anyone with this code can redeem the gift.</p>
       </td></tr>
     </table>

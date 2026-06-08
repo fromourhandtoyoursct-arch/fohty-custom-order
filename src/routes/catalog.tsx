@@ -81,7 +81,7 @@ catalog.get('/', async (c) => {
                 </div>`
               : html`<div class="cgrid">
                   ${filtered.map((it) => ProductCard({ item: it, snap }))}
-                  <div class="shop-soon-card" aria-hidden="true">
+                  <div class="shop-soon-card">
                     <span>More being made by hand soon.</span>
                   </div>
                 </div>`}

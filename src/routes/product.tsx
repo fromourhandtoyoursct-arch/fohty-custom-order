@@ -99,7 +99,7 @@ product.get('/:id', async (c) => {
                   <a class="pdp-spec-link" href="/custom-order">Design it custom.</a>
                 </p>
                 <p class="pdp-spec-included">
-                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="#5C8B6E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="#96c8aa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M3 8.5l3 3 7-7"></path>
                   </svg>
                   <span>All sizes XS through XL included.</span>

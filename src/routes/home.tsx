@@ -37,11 +37,6 @@ home.get('/', async (c) => {
                 </a>
               </div>
             </div>
-            <div class="hero-strip">
-              <div class="ph ph-warm"><span class="ph-label">hero · peach lace</span></div>
-              <div class="ph ph-mist"><span class="ph-label">detail · linen</span></div>
-              <div class="ph ph-ink"><span class="ph-label">set · iris</span></div>
-            </div>
           </div>
         </section>
 
@@ -51,7 +46,7 @@ home.get('/', async (c) => {
               ? html`<p class="empty-state">Our shop is being prepared. Please check back soon.</p>`
               : html`<div class="cgrid">
                   ${featured.map((it) => ProductCard({ item: it, snap }))}
-                  <div class="shop-soon-card" aria-hidden="true">
+                  <div class="shop-soon-card">
                     <span>More being made by hand soon.</span>
                   </div>
                 </div>`}
