@@ -1,0 +1,74 @@
+{
+  "labels": {
+    "built": "awaiting-deploy",
+    "followup": "conveyor-followup",
+    "type": "bug",
+    "priorities": [
+      "P0",
+      "P1",
+      "P2"
+    ],
+    "areaPrefix": "area:",
+    "nonProductAreas": []
+  },
+  "linkFromMain": [
+    "node_modules"
+  ],
+  "push": {
+    "env": {}
+  },
+  "remote": "origin",
+  "models": {},
+  "lanes": {
+    "research": {
+      "model": "claude-fable-5-2",
+      "effort": "medium"
+    }
+  },
+  "privacy": {
+    "mode": "public"
+  },
+  "auto": {
+    "standing": []
+  },
+  "owner": {
+    "name": "mgrealty-eng"
+  },
+  "productPaths": [
+    "src/",
+    "public/"
+  ],
+  "test": {
+    "command": "npm run typecheck",
+    "full": "npm run typecheck",
+    "slowIssues": false,
+    "firstSurvey": true
+  },
+  "defaultBranch": "main",
+  "plugin": {
+    "follow": "releases"
+  },
+  "lint": {
+    "commands": [
+      {
+        "files": [
+          "src/**/*.ts",
+          "src/**/*.tsx"
+        ],
+        "run": "npm run typecheck"
+      },
+      {
+        "files": [
+          "src/**"
+        ],
+        "size": {
+          "file": 1000,
+          "exempt": ".conveyor/size-exempt.txt"
+        }
+      }
+    ],
+    "policy": [
+      ".conveyor/size-exempt.txt"
+    ]
+  }
+}
