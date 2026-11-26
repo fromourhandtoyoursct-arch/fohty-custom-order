@@ -29,7 +29,13 @@
     "mode": "public"
   },
   "auto": {
-    "standing": []
+    "standing": [
+      "asked-fix",
+      "review-followup",
+      "release-check",
+      "fixed-block",
+      "review-retry"
+    ]
   },
   "owner": {
     "name": "mgrealty-eng"
@@ -42,7 +48,8 @@
     "command": "npm run typecheck",
     "full": "npm run typecheck",
     "slowIssues": false,
-    "firstSurvey": true
+    "firstSurvey": true,
+    "surveyHour": 13
   },
   "defaultBranch": "main",
   "plugin": {
@@ -70,5 +77,33 @@
     "policy": [
       ".conveyor/size-exempt.txt"
     ]
+  },
+  "pick": {
+    "builder": {
+      "claude-opus-5-5": {
+        "min": "medium",
+        "max": "high"
+      },
+      "claude-sonnet-5-5": {
+        "min": "high",
+        "max": "xhigh"
+      },
+      "claude-haiku-5-5": {
+        "min": "high",
+        "max": "xhigh"
+      }
+    },
+    "reviewer": {
+      "claude-opus-5-5": {
+        "min": "medium",
+        "max": "high"
+      }
+    },
+    "judge": {
+      "claude-opus-5-5": {
+        "min": "medium",
+        "max": "medium"
+      }
+    }
   }
 }
