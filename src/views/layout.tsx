@@ -1,6 +1,7 @@
 import { html } from 'hono/html';
 import type { Context } from 'hono';
 import { csrfToken } from '../lib/csrf';
+import { versionLabel } from '../lib/version';
 import type { Env, HonoVars } from '../types';
 
 interface LayoutProps {
@@ -18,6 +19,7 @@ export function Layout({ c, title, description, canonical, children }: LayoutPro
   const canon = canonical ?? `${env.SITE_ORIGIN}${c.req.path}`;
   const signedIn = !!c.get('user_id');
   const token = csrfToken(c);
+  const version = versionLabel(env.CF_VERSION_METADATA);
 
   return html`<!DOCTYPE html>
 <html lang="en">
@@ -157,6 +159,7 @@ export function Layout({ c, title, description, canonical, children }: LayoutPro
         <small>&copy; ${new Date().getFullYear()} ${env.EMAIL_FROM_NAME} LLC</small>
       </div>
     </div>
+    ${version ? html`<small class="site-version">${version}</small>` : ''}
   </footer>
 
   <script src="/js/site.js" defer></script>

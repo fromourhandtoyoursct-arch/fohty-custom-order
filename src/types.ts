@@ -18,6 +18,8 @@ export interface Env {
   CACHE: KVNamespace;
   SESSIONS: KVNamespace;
   ASSETS: Fetcher;
+  /** Cloudflare version metadata: the running version's ID and upload time. */
+  CF_VERSION_METADATA?: WorkerVersionMetadata;
 
   // Vars
   SQUARE_API_BASE: string;
