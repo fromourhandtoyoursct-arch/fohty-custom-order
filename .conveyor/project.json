@@ -48,8 +48,7 @@
     "command": "npm run typecheck",
     "full": "npm run typecheck",
     "slowIssues": false,
-    "firstSurvey": true,
-    "surveyHour": 13
+    "firstSurvey": true
   },
   "defaultBranch": "main",
   "plugin": {
