@@ -2,10 +2,12 @@
 // (contact). The .tsx routes use extensionless imports Node cannot load, so they are
 // bundled once with esbuild (installed with wrangler) and driven with app.request().
 // The same bundle also checks the custom order quote-request wording (page, thanks
-// page, both emails) and that /subscriptions has no "Subscribe directly" panel.
+// page, both emails), that /subscriptions has no "Subscribe directly" panel, and
+// that a contact submission is saved in D1 before the studio email.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
+import { memoryDb } from './helpers/memory-db.ts';
 
 type App = { request: (path: string, init: RequestInit, env: object, ctx: object) => Promise<Response> };
 let customOrder: App;
@@ -64,8 +66,8 @@ after(() => {
   console.warn = realWarn;
 });
 
-/** One request against a route with a recording D1 and execution context. */
-async function call(app: App, path: string, init: RequestInit, keys: { site?: string; secret?: string }) {
+/** One request against a route with a recording D1 (or the given one) and execution context. */
+async function call(app: App, path: string, init: RequestInit, keys: { site?: string; secret?: string }, db?: D1Database) {
   fetched = [];
   mails = [];
   const sql: string[] = [];
@@ -75,7 +77,7 @@ async function call(app: App, path: string, init: RequestInit, keys: { site?: st
   };
   const kv = { get: async () => null, put: async () => undefined, delete: async () => undefined };
   const env = {
-    DB: { prepare: stmt }, CACHE: kv, SESSIONS: kv, SITE_ORIGIN: 'https://example.test',
+    DB: db ?? { prepare: stmt }, CACHE: kv, SESSIONS: kv, SITE_ORIGIN: 'https://example.test',
     EMAIL_FROM: 'noreply@example.test', EMAIL_FROM_NAME: 'Test', RESEND_API_KEY: 'k',
     SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't',
     TURNSTILE_SITE_KEY: keys.site, TURNSTILE_SECRET: keys.secret,
@@ -149,6 +151,30 @@ test('contact, no keys: emailed as before', async () => {
   const r = await call(subs, '/contact', post(CONTACT), {});
   assert.equal(r.res.headers.get('location'), '/subscriptions?contact=sent#contact');
   assert.deepEqual({ verified: r.verified, emails: r.emails }, { verified: false, emails: 1 });
+});
+
+// Catches: a contact submission emailed but never saved (#8 D3), or saved only after
+// the studio email goes out, so a mail failure would lose it.
+test('contact: the submission is saved in D1 with its fields before the studio email', async () => {
+  const { sql, db } = memoryDb();
+  const count = () => Number((sql.prepare(`SELECT COUNT(*) AS n FROM contact_messages`).get() as { n: number }).n);
+  const stubbed = globalThis.fetch;
+  let rowsAtEmail = -1;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input instanceof Request ? input.url : input) === RESEND) rowsAtEmail = count();
+    return stubbed(input, init);
+  }) as typeof fetch;
+  try {
+    const r = await call(subs, '/contact', post({ ...CONTACT, message: '  Line one\nLine two  ' }), {}, db);
+    assert.equal(r.res.headers.get('location'), '/subscriptions?contact=sent#contact');
+    assert.equal(r.emails, 1);
+  } finally {
+    globalThis.fetch = stubbed;
+  }
+  assert.equal(rowsAtEmail, 1, 'the row exists when the studio email is sent');
+  const rows = sql.prepare(`SELECT name, email, message FROM contact_messages`).all();
+  // Form encoding sends the newline as CRLF, as a browser does; the trim is the handler's.
+  assert.deepEqual(rows.map((row) => ({ ...row })), [{ name: 'Ana', email: 'ana@example.test', message: 'Line one\r\nLine two' }]);
 });
 
 /** The page's own <main>, without the layout (whose cart drawer holds an em dash placeholder). */

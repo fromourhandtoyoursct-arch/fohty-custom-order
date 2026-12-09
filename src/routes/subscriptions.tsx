@@ -8,6 +8,7 @@ import { ensureUserHasSquareCustomer } from '../lib/customers';
 import { sha256Hex } from '../lib/crypto';
 import { formatMoneyCents } from '../lib/money';
 import { sendEmail } from '../lib/email';
+import { saveContactMessage } from '../lib/contact-messages';
 import { consume } from '../lib/rate-limit';
 import { turnstileWidget, verifyTurnstile } from '../lib/turnstile';
 import { requireAuth } from '../middleware/auth';
@@ -296,6 +297,14 @@ subs.post('/contact', async (c) => {
   // Bot check before anything is emailed.
   if (!(await verifyTurnstile(c.env, String(form['cf-turnstile-response'] ?? ''), ip))) {
     return c.redirect('/subscriptions?contact=bot_check#contact', 303);
+  }
+
+  // Save before emailing so a mail failure does not lose the message; a failed save
+  // still emails the studio rather than dropping the submission.
+  try {
+    await saveContactMessage(c.env.DB, { name, email, message });
+  } catch (err) {
+    console.warn('subs.contact.persist.failed', err instanceof Error ? err.message : String(err));
   }
 
   const studioHtml = `<!DOCTYPE html><html><body style="font-family:Helvetica,Arial,sans-serif;color:#2c4a38;background:#F5F0E8;padding:40px;">

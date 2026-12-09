@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 export function memoryDb() {
   const sql = new DatabaseSync(':memory:');
-  for (const f of ['0001_init.sql', '0002_custom_orders.sql']) {
+  for (const f of ['0001_init.sql', '0002_custom_orders.sql', '0003_contact_messages.sql']) {
     sql.exec(readFileSync(new URL(`../../migrations/${f}`, import.meta.url), 'utf8'));
   }
   const prepare = (query: string, args: unknown[] = []) => ({
