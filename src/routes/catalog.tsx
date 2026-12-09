@@ -2,13 +2,18 @@ import { Hono } from 'hono';
 import { html } from 'hono/html';
 import { Layout } from '../views/layout';
 import { ProductCard } from '../views/components/product-card';
-import { getCatalog, getCategoryById, itemsInCategory } from '../lib/catalog';
+import { SHOP_LENGTHS, SHOP_SHAPES, getCatalog, getCategoryById, itemLengths, itemShapes, itemsInCategory } from '../lib/catalog';
 import type { Env, HonoVars } from '../types';
 
 const catalog = new Hono<{ Bindings: Env; Variables: HonoVars }>();
 
-const LENGTHS = ['All', 'Short', 'Medium', 'Long'];
-const SHAPES = ['Almond', 'Coffin', 'Round', 'Square', 'Squoval', 'Stiletto', 'Holiday'];
+const LENGTHS = ['All', ...SHOP_LENGTHS];
+
+/** True when no filter is set, or the item's values (from itemShapes/itemLengths) include the one asked for. */
+function filterHas(values: string[], term: string): boolean {
+  if (!term || term.toLowerCase() === 'all') return true;
+  return values.some((v) => v.toLowerCase() === term.toLowerCase());
+}
 
 function matches(item: { name: string; description?: string | null; descriptionPlaintext?: string | null }, term: string): boolean {
   if (!term || term === 'all') return true;
@@ -45,11 +50,11 @@ catalog.get('/', async (c) => {
   if (shape) base.set('shape', shape);
   if (length) base.set('length', length);
 
-  // Filter: q matches name/desc; shape & length search name/desc for the keyword.
+  // Filter: q matches name/desc; shape & length use the item's Square categories, then its name.
   const filtered = snap.items.filter((it) => {
     if (q && !matches(it, q)) return false;
-    if (shape && !matches(it, shape)) return false;
-    if (length && !matches(it, length)) return false;
+    if (!filterHas(itemShapes(snap, it), shape)) return false;
+    if (!filterHas(itemLengths(snap, it), length)) return false;
     return true;
   });
 
@@ -71,7 +76,7 @@ catalog.get('/', async (c) => {
 
             <div class="shop-filters">
               ${filterPills('Length', LENGTHS, 'length', length, baseForLength)}
-              ${filterPills('Shape', SHAPES, 'shape', shape, baseForShape)}
+              ${filterPills('Shape', SHOP_SHAPES,'shape', shape, baseForShape)}
             </div>
 
             ${filtered.length === 0

@@ -1,0 +1,111 @@
+// The shop as /catalog and /product/:id render it over one cached Square catalog
+// snapshot: a one-photo product's full-size photo, the Shape and Length filters and
+// the hidden MSC category label (issue #6). The .tsx routes are bundled once with
+// esbuild (installed with wrangler) and driven with app.request().
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { build } from 'esbuild';
+
+type App = { request: (path: string, init: RequestInit, env: object, ctx: object) => Promise<Response> };
+let catalog: App;
+let product: App;
+
+const variation = (id: string) => ({ id: `${id}-v`, itemId: id, name: 'Set', priceCents: 3500, currency: 'USD', ordinal: 0 });
+const item = (id: string, name: string, imageIds: string[], categoryIds: string[], descriptionPlaintext?: string) => ({
+  id, name, descriptionPlaintext, imageIds, categoryIds, variations: [variation(id)],
+  isArchived: false, updatedAt: '2026-12-01T00:00:00Z', ecomVisible: true,
+});
+const category = (id: string, name: string) => ({ id, name, isTopLevel: true, onlineVisible: true });
+const image = (id: string) => ({ id, url: `https://img.test/${id}.jpg` });
+
+const SNAPSHOT = {
+  schemaVersion: 2,
+  version: 1,
+  items: [
+    // No shape word anywhere: the product page shows the default "Shape: Almond".
+    item('BLUE', 'Blue Denim w Cherries', ['I1'], ['MSC']),
+    // Two shapes in the name; a description that names a length and a shape counts for neither.
+    item('PINK', 'Pink Coffin Holiday Set', ['I2', 'I3'], ['SUMMER'], 'Long-lasting gel finish, all year round.'),
+    // Length and both shapes come only from its Square categories.
+    item('GOLD', 'Gold Sparkle', ['I4'], ['LONG', 'SUMMER', 'STILETTO', 'HOLIDAY']),
+  ],
+  categories: [
+    category('MSC', 'MSC Inventory'), category('SUMMER', 'Summer'), category('LONG', 'Long'),
+    category('STILETTO', 'Stiletto'), category('HOLIDAY', 'Holiday'),
+  ],
+  imageById: { I1: image('I1'), I2: image('I2'), I3: image('I3'), I4: image('I4') },
+};
+
+before(async () => {
+  const out = await build({
+    entryPoints: ['src/routes/catalog.tsx', 'src/routes/product.tsx'],
+    bundle: true, format: 'esm', platform: 'node', write: false, outdir: 'out', logLevel: 'silent',
+  });
+  const load = async (name: string) => {
+    const file = out.outputFiles.find((f) => f.path.endsWith(`${name}.js`));
+    assert.ok(file, `no bundle for ${name}`);
+    return (await import(`data:text/javascript;base64,${Buffer.from(file.text).toString('base64')}`)).default as App;
+  };
+  catalog = await load('catalog');
+  product = await load('product');
+});
+
+async function page(app: App, path: string): Promise<string> {
+  // A fresh fetchedAt keeps getCatalog on the cached snapshot (no Square call).
+  const snap = { ...SNAPSHOT, fetchedAt: Date.now() };
+  const kv = { get: async (key: string) => (key === 'catalog:current' ? snap : null), put: async () => undefined, delete: async () => undefined };
+  const env = { CACHE: kv, SESSIONS: kv, SITE_ORIGIN: 'https://example.test', SQUARE_LOCATION_ID: 'L1' };
+  const res = await app.request(path, {}, env, { waitUntil: () => undefined, passThroughOnException() {} });
+  assert.equal(res.status, 200, `GET ${path}`);
+  return res.text();
+}
+
+/** The product names a /catalog page lists, in order. */
+async function listed(path: string): Promise<string[]> {
+  const html = await page(catalog, path);
+  return ['Blue Denim w Cherries', 'Pink Coffin Holiday Set', 'Gold Sparkle'].filter((n) => html.includes(n));
+}
+
+// Bug: the gallery's 80px thumbnail column held the main image when a product had one photo.
+test('a one-photo product page drops the thumbnail column; two photos keep it', async () => {
+  const one = await page(product, '/BLUE');
+  assert.match(one, /class="pdp-gallery pdp-gallery-single"/, 'GET /BLUE');
+  assert.doesNotMatch(one, /data-pdp-thumb/, 'GET /BLUE');
+  const two = await page(product, '/PINK');
+  assert.match(two, /class="pdp-gallery"/, 'GET /PINK');
+  assert.match(two, /data-pdp-thumb/, 'GET /PINK');
+  // No layout runs in this test, so the stylesheet rule that gives the single
+  // gallery one full-width column is checked as text.
+  const css = readFileSync('public/global.css', 'utf8');
+  assert.match(css, /\.pdp-gallery-single \{ grid-template-columns: 1fr; \}/);
+});
+
+// Bug: the product page printed the Square category "MSC INVENTORY".
+test('the product page shows no label for an MSC category and keeps other category labels', async () => {
+  const blue = await page(product, '/BLUE');
+  assert.doesNotMatch(blue, /MSC|Market Street/i, 'GET /BLUE');
+  assert.doesNotMatch(blue, /pdp-category/, 'GET /BLUE');
+  assert.match(await page(product, '/PINK'), /<p class="pdp-category">SUMMER<\/p>/, 'GET /PINK');
+});
+
+// Bug: the filters matched the word in the name, so "Shape: Almond" sets were not under Almond.
+test('the Shape filter lists each set under the shape its product page shows', async () => {
+  assert.match(await page(product, '/BLUE'), /pdp-spec-value">Almond</, 'GET /BLUE');
+  assert.deepEqual(await listed('/?shape=Almond'), ['Blue Denim w Cherries']);
+  assert.match(await page(product, '/GOLD'), /pdp-spec-value">Stiletto</, 'GET /GOLD');
+  assert.deepEqual(await listed('/?shape=Coffin'), ['Pink Coffin Holiday Set']);
+  assert.deepEqual(await listed('/?shape=Stiletto'), ['Gold Sparkle']);
+  // Review E1: a set that names a shape and Holiday (by name or by category) is under both.
+  assert.deepEqual(await listed('/?shape=Holiday'), ['Pink Coffin Holiday Set', 'Gold Sparkle']);
+  // Review E2: "all year round" in Pink's description is not the Round shape.
+  assert.deepEqual(await listed('/?shape=Round'), []);
+});
+
+// Bug: the Length filter ignored the Square category that names the length.
+test('the Length filter uses the Square category; a set with no length shows only under All', async () => {
+  // Review E2: Pink's "Long-lasting" description does not make it a Long set.
+  assert.deepEqual(await listed('/?length=Long'), ['Gold Sparkle']);
+  assert.deepEqual(await listed('/?length=Short'), []);
+  assert.deepEqual(await listed('/'), ['Blue Denim w Cherries', 'Pink Coffin Holiday Set', 'Gold Sparkle']);
+});

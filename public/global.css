@@ -673,6 +673,8 @@ p { margin-bottom: 1em; }
 .pdp-thumbs button.on { opacity: 1; border-color: var(--ink); }
 .pdp-thumbs button img { width: 80px; height: 100px; object-fit: cover; display: block; }
 .pdp-gallery { display: grid; grid-template-columns: 80px 1fr; gap: 16px; }
+/* One photo: no thumbnail column, so the main image takes the full width. */
+.pdp-gallery-single { grid-template-columns: 1fr; }
 .pdp-thumbs-side { flex-direction: column; }
 .sec-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-bottom: 40px; }
 .sec-head h2 { font-size: clamp(28px, 3.4vw, 44px); }

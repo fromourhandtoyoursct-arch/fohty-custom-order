@@ -1,20 +1,10 @@
 import { Hono } from 'hono';
 import { html } from 'hono/html';
 import { Layout } from '../views/layout';
-import { getCatalog, getItemById, primaryImageUrl } from '../lib/catalog';
+import { getCatalog, getItemById, itemCategoryLabel, itemShapes, primaryImageUrl } from '../lib/catalog';
 import { formatMoneyCents } from '../lib/money';
 import { csrfToken } from '../lib/csrf';
 import type { Env, HonoVars } from '../types';
-
-const SHAPE_KEYWORDS = ['Almond', 'Coffin', 'Round', 'Square', 'Squoval', 'Stiletto', 'Holiday'];
-
-function detectShape(name: string, description: string | null | undefined): string {
-  const hay = `${name} ${description ?? ''}`.toLowerCase();
-  for (const s of SHAPE_KEYWORDS) {
-    if (hay.includes(s.toLowerCase())) return s;
-  }
-  return 'Almond';
-}
 
 const product = new Hono<{ Bindings: Env; Variables: HonoVars }>();
 
@@ -41,11 +31,8 @@ product.get('/:id', async (c) => {
     ? formatMoneyCents(item.variations[0]!.priceCents)
     : `From ${formatMoneyCents(Math.min(...item.variations.map((v) => v.priceCents)))}`;
 
-  const categoryName = item.categoryIds
-    .map((id) => snap.categories.find((cat) => cat.id === id)?.name)
-    .find((n): n is string => !!n);
-  const categoryLabel = (categoryName ?? 'Press-On Set').toUpperCase();
-  const shapeLabel = detectShape(item.name, item.descriptionPlaintext ?? item.description ?? '');
+  const categoryLabel = itemCategoryLabel(snap, item)?.toUpperCase();
+  const shapeLabel = itemShapes(snap, item)[0];
 
   return c.html(
     Layout({
@@ -62,7 +49,7 @@ product.get('/:id', async (c) => {
             </nav>
 
             <div class="pdp">
-              <div class="pdp-gallery">
+              <div class="pdp-gallery${otherImages.length > 0 ? '' : ' pdp-gallery-single'}">
                 ${otherImages.length > 0
                   ? html`<div class="pdp-thumbs pdp-thumbs-side">
                       <button type="button" data-pdp-thumb class="on" data-image-src="${primary}" aria-label="Primary image">
@@ -83,7 +70,7 @@ product.get('/:id', async (c) => {
               </div>
 
               <div class="pdp-info">
-                <p class="pdp-category">${categoryLabel}</p>
+                ${categoryLabel ? html`<p class="pdp-category">${categoryLabel}</p>` : ''}
                 <h1>${item.name}</h1>
                 <div class="pdp-price">${priceLabel}</div>
                 ${item.descriptionPlaintext || item.description

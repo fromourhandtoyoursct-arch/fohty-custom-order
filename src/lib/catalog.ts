@@ -280,6 +280,62 @@ export function primaryImageUrl(snap: CatalogSnapshot, item: CatalogItem): strin
   return null;
 }
 
+/** The shop's Shape filter options, in the order a product's shape is looked for. */
+export const SHOP_SHAPES = ['Almond', 'Coffin', 'Round', 'Square', 'Squoval', 'Stiletto', 'Holiday'];
+/** The shop's Length filter options. */
+export const SHOP_LENGTHS = ['Short', 'Medium', 'Long'];
+/** The shape a product page shows when Square has no shape for the item. */
+const DEFAULT_SHAPE = 'Almond';
+/** Market Street Creatives inventory categories: never named on the site. */
+const HIDDEN_CATEGORY = /\bmsc\b|market\s*street/i;
+
+/** The names of the item's Square categories, in Square's order (unknown ids skipped). */
+function categoryNames(snap: CatalogSnapshot, item: CatalogItem): string[] {
+  return item.categoryIds
+    .map((id) => getCategoryById(snap, id)?.name)
+    .filter((n): n is string => !!n);
+}
+
+/** The options named as a whole word (or its plural) in `texts`, in `options` order: "around" is not Round. */
+function optionsIn(options: string[], texts: string[]): string[] {
+  const hay = texts.join(' ');
+  return options.filter((o) => new RegExp(`\\b${o}s?\\b`, 'i').test(hay));
+}
+
+/**
+ * The options an item's Square data gives: those its categories name, else those
+ * its name names (never its description), else none.
+ */
+function itemOptions(snap: CatalogSnapshot, item: CatalogItem, options: string[]): string[] {
+  const fromCategories = optionsIn(options, categoryNames(snap, item));
+  return fromCategories.length > 0 ? fromCategories : optionsIn(options, [item.name]);
+}
+
+/**
+ * Every shape the Shape filter lists the item under ("Almond Holiday" is under both);
+ * the first is the one the product page shows. Almond when Square names none.
+ */
+export function itemShapes(snap: CatalogSnapshot, item: CatalogItem): string[] {
+  const shapes = itemOptions(snap, item, SHOP_SHAPES);
+  return shapes.length > 0 ? shapes : [DEFAULT_SHAPE];
+}
+
+/** Every length the Length filter lists the item under; none lists it only under All. */
+export function itemLengths(snap: CatalogSnapshot, item: CatalogItem): string[] {
+  return itemOptions(snap, item, SHOP_LENGTHS);
+}
+
+/**
+ * The category name the product page labels the item with: its first category that
+ * is not Market Street Creatives inventory. Null (no label) when it has only those;
+ * "Press-On Set" when it has none.
+ */
+export function itemCategoryLabel(snap: CatalogSnapshot, item: CatalogItem): string | null {
+  const names = categoryNames(snap, item);
+  if (names.length === 0) return 'Press-On Set';
+  return names.find((n) => !HIDDEN_CATEGORY.test(n)) ?? null;
+}
+
 export function startingPriceCents(item: CatalogItem): number {
   if (item.variations.length === 0) return 0;
   return Math.min(...item.variations.map((v) => v.priceCents));
