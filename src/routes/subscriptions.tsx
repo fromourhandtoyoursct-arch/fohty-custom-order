@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { html } from 'hono/html';
 import { Layout } from '../views/layout';
 import { csrfToken } from '../lib/csrf';
-import { listSubscriptionPlans, type SubscriptionPlanVariation } from '../lib/subscriptions';
+import { listSubscriptionPlans } from '../lib/subscriptions';
 import { squareFetch } from '../lib/square';
 import { ensureUserHasSquareCustomer } from '../lib/customers';
 import { sha256Hex } from '../lib/crypto';
@@ -40,13 +40,6 @@ function applyStep(n: string, title: string, body: string) {
 const check = html`<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="#96c8aa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3 3 7-7"></path></svg>`;
 
 subs.get('/', async (c) => {
-  let plans: Awaited<ReturnType<typeof listSubscriptionPlans>> = [];
-  try {
-    plans = await listSubscriptionPlans(c.env);
-  } catch (err) {
-    console.warn('subs.list.failed', { error: err instanceof Error ? err.message : String(err) });
-  }
-  const isAuth = Boolean(c.get('user_id'));
   const token = csrfToken(c);
   const contactState = String(c.req.query('contact') ?? '').trim().slice(0, 20);
   const contactBanner = contactBannerFor(contactState);
@@ -93,35 +86,19 @@ subs.get('/', async (c) => {
                 'Prep kit included',
               ], { p3: 50, t3: 150, p6: 45, t6: 270 }, true)}
             </div>
-
-            ${plans.length > 0 && !isAuth
-              ? html`<p class="hint" style="text-align:center;margin-top:24px;">You'll need to <a href="/login?return_to=/subscriptions">sign in</a> to subscribe.</p>`
-              : ''}
-
-            ${plans.length > 0
-              ? html`<details class="subs-direct">
-                  <summary><span class="eyebrow">Skip the quiz?</span> Subscribe directly</summary>
-                  <div class="subs-direct-body">
-                    <p>Already know what you want? Subscribe to a plan directly without the style quiz.</p>
-                    <div class="plan-grid">
-                      ${plans.map((p) => renderDirectPlanCard(p, isAuth, token))}
-                    </div>
-                  </div>
-                </details>`
-              : ''}
           </div>
         </section>
 
         <section class="subs-paths" id="choose-experience">
           <div class="wrap">
             <h2 class="subs-paths-head">Choose your experience.</h2>
-            <p class="subs-paths-sub">Two ways to get your unique set — pick the path that fits you.</p>
+            <p class="subs-paths-sub">Two ways to get your unique set. Pick the path that fits you.</p>
             <div class="subs-paths-grid">
               <a class="subs-path-card" data-subs-path="hands-on" href="/custom-order">
                 <span class="subs-path-eyebrow">Hands-on</span>
                 <h3 class="subs-path-title">I Know What I Want</h3>
-                <p class="subs-path-desc">Tell us exactly what to make. Pick your shape, length, palette, and design.</p>
-                <span class="subs-path-link">Start a custom order →</span>
+                <p class="subs-path-desc">Tell us exactly what to make and request a quote. Pick your shape, length, palette, and design, and we'll reply with a price. No payment is taken until then.</p>
+                <span class="subs-path-link">Request a quote →</span>
               </a>
               <a class="subs-path-card" data-subs-path="hands-off" href="/style-quiz">
                 <span class="subs-path-eyebrow">Hands-off</span>
@@ -256,31 +233,6 @@ function pricingCard(id: string, name: string, desc: string, perks: string[], pr
   </article>`;
 }
 
-function renderDirectPlanCard(plan: Awaited<ReturnType<typeof listSubscriptionPlans>>[number], isAuth: boolean, token: string) {
-  return html`<article class="plan-card">
-    <h4 class="plan-card-name">${plan.name}</h4>
-    ${plan.description ? html`<p class="plan-card-desc">${plan.description}</p>` : ''}
-    <ul class="plan-variations">
-      ${plan.variations.map(
-        (v: SubscriptionPlanVariation) => html`<li class="plan-variation">
-          <div>
-            <div class="plan-variation-name">${v.name || cadenceLabel(v.cadence)}</div>
-            <div class="plan-variation-cadence">${cadenceLabel(v.cadence)}</div>
-          </div>
-          <div class="plan-variation-price">${formatMoneyCents(v.priceCents, v.currency)}</div>
-          ${isAuth
-            ? html`<form method="post" action="/subscriptions/subscribe">
-                <input type="hidden" name="_csrf" value="${token}">
-                <input type="hidden" name="plan_variation_id" value="${v.id}">
-                <button type="submit" class="btn btn-primary btn-sm">Subscribe</button>
-              </form>`
-            : html`<a class="btn btn-secondary btn-sm" href="/login?return_to=/subscriptions">Sign in</a>`}
-        </li>`
-      )}
-    </ul>
-  </article>`;
-}
-
 function renderGiftCard(kind: 'set' | 'subscription', token: string) {
   const title = kind === 'set' ? 'Gift a Set' : 'Gift a Subscription';
   const desc = kind === 'set'
@@ -321,26 +273,6 @@ function renderGiftCard(kind: 'set' | 'subscription', token: string) {
       <button type="submit" class="gift-submit-btn">Send This Gift</button>
     </form>
   </div>`;
-}
-
-
-function cadenceLabel(cad: string): string {
-  switch (cad.toUpperCase()) {
-    case 'DAILY': return 'Daily';
-    case 'WEEKLY': return 'Weekly';
-    case 'EVERY_TWO_WEEKS': return 'Every 2 weeks';
-    case 'THIRTY_DAYS': return 'Every 30 days';
-    case 'SIXTY_DAYS': return 'Every 60 days';
-    case 'NINETY_DAYS': return 'Every 90 days';
-    case 'MONTHLY': return 'Monthly';
-    case 'EVERY_TWO_MONTHS': return 'Every 2 months';
-    case 'QUARTERLY': return 'Quarterly';
-    case 'EVERY_FOUR_MONTHS': return 'Every 4 months';
-    case 'EVERY_SIX_MONTHS': return 'Every 6 months';
-    case 'ANNUAL': return 'Annual';
-    case 'EVERY_TWO_YEARS': return 'Every 2 years';
-    default: return cad;
-  }
 }
 
 subs.post('/contact', async (c) => {

@@ -1,6 +1,8 @@
 // The Turnstile check as the real routes run it: /custom-order and /subscriptions
 // (contact). The .tsx routes use extensionless imports Node cannot load, so they are
 // bundled once with esbuild (installed with wrangler) and driven with app.request().
+// The same bundle also checks the custom order quote-request wording (page, thanks
+// page, both emails) and that /subscriptions has no "Subscribe directly" panel.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
@@ -13,6 +15,17 @@ const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const RESEND = 'https://api.resend.com/emails';
 let siteverifyReply = { success: false };
 let fetched: string[] = [];
+/** The Resend payloads (subject, html) the last call sent. */
+let mails: { subject: string; html: string }[] = [];
+/** When set, Square's catalog list returns one subscription plan with one variation. */
+let squarePlans = false;
+const PLAN_OBJECTS: Record<string, object[]> = {
+  SUBSCRIPTION_PLAN: [{ id: 'P1', type: 'SUBSCRIPTION_PLAN', subscription_plan_data: { name: 'Classic Plan' } }],
+  SUBSCRIPTION_PLAN_VARIATION: [{
+    id: 'V1', type: 'SUBSCRIPTION_PLAN_VARIATION',
+    subscription_plan_variation_data: { name: 'Monthly', subscription_plan_id: 'P1', phases: [{ cadence: 'MONTHLY', recurring_price_money: { amount: 4000, currency: 'USD' } }] },
+  }],
+};
 const realFetch = globalThis.fetch;
 const realWarn = console.warn;
 
@@ -29,12 +42,19 @@ before(async () => {
   customOrder = await load('custom-order');
   subs = await load('subscriptions');
   console.warn = () => {};
-  globalThis.fetch = (async (input: string | URL | Request) => {
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     fetched.push(url);
     if (url === SITEVERIFY) return Response.json(siteverifyReply);
-    if (url === RESEND) return Response.json({ id: 'e1' });
-    // 404, not 5xx: squareFetch retries 5xx with backoff (the plans list on GET /subscriptions).
+    if (url === RESEND) {
+      mails.push(JSON.parse(String(init?.body ?? '{}')));
+      return Response.json({ id: 'e1' });
+    }
+    const list = new URL(url);
+    if (squarePlans && list.pathname === '/v2/catalog/list') {
+      return Response.json({ objects: PLAN_OBJECTS[list.searchParams.get('types') ?? ''] ?? [] });
+    }
+    // 404, not 5xx: squareFetch retries 5xx with backoff (any unstubbed Square call).
     return new Response('not stubbed', { status: 404 });
   }) as typeof fetch;
 });
@@ -47,6 +67,7 @@ after(() => {
 /** One request against a route with a recording D1 and execution context. */
 async function call(app: App, path: string, init: RequestInit, keys: { site?: string; secret?: string }) {
   fetched = [];
+  mails = [];
   const sql: string[] = [];
   const stmt = (q: string) => {
     const s = { bind: () => s, run: async () => { sql.push(q); return {}; }, first: async () => null, all: async () => ({ results: [] }) };
@@ -128,4 +149,50 @@ test('contact, no keys: emailed as before', async () => {
   const r = await call(subs, '/contact', post(CONTACT), {});
   assert.equal(r.res.headers.get('location'), '/subscriptions?contact=sent#contact');
   assert.deepEqual({ verified: r.verified, emails: r.emails }, { verified: false, emails: 1 });
+});
+
+/** The page's own <main>, without the layout (whose cart drawer holds an em dash placeholder). */
+const pageSection = (body: string) => body.slice(body.indexOf('<main>'), body.indexOf('</main>'));
+const QUOTE = /quote/i;
+const PRICE = /reply[^.]*with a price/i;
+const NO_PAYMENT = /no payment/i;
+
+// Catches: /custom-order and its thanks page reading as a placed order (#5 D4) instead
+// of a quote request with the price to follow and nothing charged; and an em dash in them.
+test('custom order page and thanks page read as a quote request', async () => {
+  for (const path of ['/', '/thanks']) {
+    const page = pageSection(await (await call(customOrder, path, {}, {})).res.text());
+    assert.match(page, QUOTE, `GET ${path}`);
+    assert.match(page, PRICE, `GET ${path}`);
+    assert.match(page, NO_PAYMENT, `GET ${path}`);
+    assert.doesNotMatch(page, /—/, `GET ${path} has an em dash`);
+  }
+});
+
+// Catches: the studio or customer email still calling it an order brief with no price to follow.
+test('custom order submit: both emails read as a quote request', async () => {
+  await call(customOrder, '/submit', post(ORDER), {});
+  assert.equal(mails.length, 2);
+  for (const m of mails) {
+    assert.match(m.subject, QUOTE, `subject: ${m.subject}`);
+    assert.match(m.html, PRICE, `email: ${m.subject}`);
+    assert.doesNotMatch(m.subject + m.html, /—/, `email: ${m.subject} has an em dash`);
+  }
+});
+
+// Catches: the "Skip the quiz? Subscribe directly" panel rendering when Square has plans
+// (#5 D5), and the "I Know What I Want" card not saying it is a quote request.
+test('subscriptions page: no Subscribe directly panel, quote wording on the custom card', async () => {
+  squarePlans = true;
+  try {
+    const body = await (await call(subs, '/', {}, {})).res.text();
+    assert.doesNotMatch(body, /Subscribe directly|subs-direct|plan_variation_id/);
+    const card = body.slice(body.indexOf('data-subs-path="hands-on"'), body.indexOf('data-subs-path="hands-off"'));
+    assert.match(card, /I Know What I Want/);
+    assert.match(card, QUOTE);
+    assert.match(card, PRICE);
+    assert.match(card, NO_PAYMENT);
+  } finally {
+    squarePlans = false;
+  }
 });

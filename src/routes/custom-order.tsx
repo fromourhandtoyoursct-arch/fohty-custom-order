@@ -24,7 +24,7 @@ customOrder.get('/', (c) => {
     Layout({
       c,
       title: 'Custom Order',
-      description: 'Design a custom press-on set, handcrafted just for you.',
+      description: 'Request a quote for a custom press-on set, handcrafted just for you.',
       children: html`
         <section class="co-page">
           <div class="co-hero">
@@ -53,7 +53,7 @@ customOrder.get('/', (c) => {
 
           <div class="wrap co-form-wrap" id="co-form">
             <h2 class="co-form-head">Design Your Custom Set</h2>
-            <p class="co-form-sub">Tell us what you're dreaming up. We'll be in touch within 1 to 2 business days.</p>
+            <p class="co-form-sub">Tell us what you're dreaming up and request a quote. We'll reply within 1 to 2 business days with a price for your set. No payment is taken here.</p>
 
             ${error
               ? html`<div class="alert alert-error">${errorMessage(error)}</div>`
@@ -209,7 +209,7 @@ customOrder.get('/', (c) => {
                       ${c.env.ORDER_PHOTOS
                         ? html`<span class="co-upload-hint">${PHOTO_HINT}</span>
                       <input type="file" name="photos" multiple accept="${PHOTO_ACCEPT}" data-co-max="${MAX_PHOTOS}" data-co-max-bytes="${MAX_PHOTO_BYTES}" data-co-max-total="${MAX_TOTAL_BYTES}" data-co-files data-co-upload style="display:none;">`
-                        : html`<span class="co-upload-hint">PNG, JPG, HEIC up to 10MB each — names sent with your brief; reply to the confirmation email to attach the actual images.</span>
+                        : html`<span class="co-upload-hint">PNG, JPG, HEIC up to 10MB each. Names are sent with your quote request; reply to the confirmation email to attach the actual images.</span>
                       <input type="file" multiple accept="image/*" data-co-files style="display:none;">`}
                     </label>
                     <input type="hidden" name="photo_names" data-co-photo-names value="">
@@ -225,7 +225,7 @@ customOrder.get('/', (c) => {
                 <button type="button" class="co-back" data-co-prev hidden>Back</button>
                 <a class="co-back" href="/catalog" data-co-back-shop>Back to shop</a>
                 <button type="button" class="co-next" data-co-next>Next</button>
-                <button type="submit" class="co-next" data-co-submit hidden>Submit My Custom Order</button>
+                <button type="submit" class="co-next" data-co-submit hidden>Request My Quote</button>
               </div>
             </form>
 
@@ -240,8 +240,8 @@ customOrder.get('/thanks', (c) =>
   c.html(
     Layout({
       c,
-      title: 'Order received',
-      description: 'Your custom order brief has been received.',
+      title: 'Quote request received',
+      description: 'Your custom order quote request has been received.',
       children: html`
         <section class="co-page">
           <div class="wrap co-form-wrap">
@@ -251,12 +251,12 @@ customOrder.get('/thanks', (c) =>
                   <path d="M7 16.5l6 6 12-12"></path>
                 </svg>
               </div>
-              <h2 class="co-confirm-head">You're All Set!</h2>
+              <h2 class="co-confirm-head">Quote Request Received!</h2>
               <p class="co-confirm-text">
-                We're so excited to create something special just for you. We'll be in touch within 1 to 2 business days to talk through your design and get things started.
+                We're so excited to create something special just for you. We'll reply within 1 to 2 business days with a price for your set. No payment has been taken.
               </p>
               <p class="co-confirm-text co-studio-line">
-                A copy of your design brief has been sent to our studio and you should receive a confirmation email shortly.
+                A copy of your quote request has been sent to our studio and you should receive a confirmation email shortly.
               </p>
               <p class="co-confirm-text">
                 In the meantime, check us out on
@@ -359,13 +359,13 @@ customOrder.post('/submit', async (c) => {
     Promise.all([
       sendEmail(c.env, {
         to: STUDIO_EMAIL,
-        subject: `New custom order brief: ${firstName} ${lastName} (${ref})`,
+        subject: `New custom order quote request: ${firstName} ${lastName} (${ref})`,
         html: studioHtml,
         replyTo: email,
       }),
       sendEmail(c.env, {
         to: email,
-        subject: `We received your custom order brief (${ref})`,
+        subject: `We received your quote request (${ref})`,
         html: customerHtml,
       }),
     ]).catch((err) => console.warn('custom-order.email.failed', err instanceof Error ? err.message : String(err)))
@@ -413,8 +413,9 @@ function buildStudioEmail(p: StudioEmailParams): string {
   return `<!DOCTYPE html><html><body style="font-family:Helvetica,Arial,sans-serif;color:#2c4a38;background:#F5F0E8;padding:24px;">
     <table style="max-width:640px;margin:0 auto;background:#fefdfb;border-radius:12px;padding:32px;border:1px solid #b8d4c4;">
       <tr><td>
-        <h1 style="font-family:Georgia,serif;font-size:22px;margin:0 0 8px;color:#2c4a38;">New custom order brief</h1>
-        <p style="font-size:13px;color:#5a7a68;margin:0 0 20px;">Reference: <strong>${esc(p.ref)}</strong></p>
+        <h1 style="font-family:Georgia,serif;font-size:22px;margin:0 0 8px;color:#2c4a38;">New custom order quote request</h1>
+        <p style="font-size:13px;color:#5a7a68;margin:0 0 8px;">Reference: <strong>${esc(p.ref)}</strong></p>
+        <p style="font-size:13px;color:#5a7a68;margin:0 0 20px;">No payment was taken. Please reply within 1 to 2 business days with a price for this set.</p>
         <table style="width:100%;border-collapse:collapse;">
           ${row('Name', `${p.firstName} ${p.lastName}`)}
           ${row('Email', p.email)}
@@ -440,10 +441,10 @@ function buildCustomerEmail(p: { firstName: string; ref: string; askForPhotos: b
   return `<!DOCTYPE html><html><body style="font-family:Helvetica,Arial,sans-serif;color:#2c4a38;background:#F5F0E8;padding:40px;">
     <table style="max-width:520px;margin:0 auto;background:#fefdfb;border-radius:12px;padding:32px;border:1px solid #b8d4c4;">
       <tr><td>
-        <h1 style="font-family:Georgia,serif;font-size:24px;margin:0 0 16px;color:#2c4a38;">You're all set, ${esc(p.firstName)}!</h1>
-        <p style="font-size:15px;line-height:1.55;">We've received your custom order brief (<strong>${esc(p.ref)}</strong>) and we're so excited to create something just for you.</p>
-        <p style="font-size:15px;line-height:1.55;">We'll be in touch within 1 to 2 business days to talk through your design and get things started.</p>
-        ${p.askForPhotos ? `<p style="font-size:15px;line-height:1.55;">Have inspiration photos? Just reply to this email with images and we'll add them to your brief.</p>` : ''}
+        <h1 style="font-family:Georgia,serif;font-size:24px;margin:0 0 16px;color:#2c4a38;">Thanks, ${esc(p.firstName)}!</h1>
+        <p style="font-size:15px;line-height:1.55;">We've received your custom order quote request (<strong>${esc(p.ref)}</strong>) and we're so excited to create something just for you.</p>
+        <p style="font-size:15px;line-height:1.55;">We'll reply within 1 to 2 business days with a price for your set. No payment has been taken.</p>
+        ${p.askForPhotos ? `<p style="font-size:15px;line-height:1.55;">Have inspiration photos? Just reply to this email with images and we'll add them to your quote request.</p>` : ''}
         <p style="font-style:italic;color:#96c8aa;margin-top:32px;font-family:Georgia,serif;">With love,<br>From Our Hand To Yours</p>
       </td></tr>
     </table>
