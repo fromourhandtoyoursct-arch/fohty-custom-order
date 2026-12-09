@@ -1,13 +1,16 @@
 // Inspiration photos saved to R2 (ORDER_PHOTOS) and shown on /admin/orders. The
 // .tsx routes use extensionless imports Node cannot load, so they are bundled once
-// with esbuild (installed with wrangler) and driven with app.request(); R2 and D1
-// are small in-memory fakes of the calls the routes make.
+// with esbuild (installed with wrangler) and driven with app.request(), over the
+// in-memory D1 (real migrations) and R2 of test/helpers.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import type { DatabaseSync } from 'node:sqlite';
 import { build } from 'esbuild';
 import { Hono } from 'hono';
 import { STUDIO_EMAIL } from '../src/lib/admin.ts';
 import { MAX_PHOTO_BYTES, savePhotos } from '../src/lib/order-photos.ts';
+import { addUser, memoryDb } from './helpers/memory-db.ts';
+import { memoryBucket } from './helpers/memory-r2.ts';
 
 type App = { request: (path: string, init: RequestInit, env: object, ctx: object) => Promise<Response> };
 let customOrder: App;
@@ -53,41 +56,14 @@ after(() => {
   console.warn = realWarn;
 });
 
-/** The R2 calls the routes make, over a Map. */
-function fakeBucket() {
-  const store = new Map<string, { bytes: Uint8Array; type?: string }>();
-  const bucket = {
-    put: async (key: string, value: Blob, opts?: { httpMetadata?: { contentType?: string } }) => {
-      store.set(key, { bytes: new Uint8Array(await value.arrayBuffer()), type: opts?.httpMetadata?.contentType });
-      return { key };
-    },
-    // One key a page, so the orders page's paging through the list is exercised.
-    list: async (o?: { cursor?: string }) => {
-      const keys = [...store.keys()];
-      const at = Number(o?.cursor ?? 0);
-      return { objects: keys.slice(at, at + 1).map((key) => ({ key })), truncated: at + 1 < keys.length, cursor: String(at + 1) };
-    },
-    get: async (key: string) => {
-      const o = store.get(key);
-      return o ? { body: new Blob([o.bytes]).stream(), httpMetadata: { contentType: o.type } } : null;
-    },
-  };
-  return { store, bucket };
+/** The one saved order's reference and photo names, read from the custom_orders table. */
+function savedOrder(sql: DatabaseSync): { id: string; photoNames: string[] } {
+  const rows = sql.prepare(`SELECT id, brief_json FROM custom_orders`).all() as { id: string; brief_json: string }[];
+  assert.equal(rows.length, 1, 'one custom_orders row');
+  return { id: rows[0].id, photoNames: JSON.parse(rows[0].brief_json).photoNames };
 }
 
-/** The D1 calls the routes make: the signed-in user's email, the order list, the order insert. */
-function fakeDb(userEmail: string | null, orders: { id: string; brief_json: string; created_at: number }[] = []) {
-  const inserts: unknown[][] = [];
-  const prepare = (q: string, args: unknown[] = []) => ({
-    bind: (...a: unknown[]) => prepare(q, a),
-    run: async () => { if (q.includes('INSERT INTO custom_orders')) inserts.push(args); return {}; },
-    first: async () => (q.includes('FROM users WHERE id') && userEmail ? { email: userEmail } : null),
-    all: async () => ({ results: q.includes('FROM custom_orders') ? orders : [] }),
-  });
-  return { inserts, db: { prepare: (q: string) => prepare(q) } };
-}
-
-function env(db: object, bucket?: object) {
+function env(db: D1Database, bucket?: R2Bucket) {
   const kv = { get: async () => null, put: async () => undefined, delete: async () => undefined };
   return {
     DB: db, CACHE: kv, SESSIONS: kv, SITE_ORIGIN: 'https://example.test', ORDER_PHOTOS: bucket,
@@ -123,7 +99,7 @@ function submit(fields: Record<string, string>, files: File[] = []): RequestInit
 
 // Catches: a file of the wrong type or size stored, a 13th photo kept, or a refused file's name lost.
 test('savePhotos stores PNG, JPG and HEIC at ref/i and keeps every name of the first 12', async () => {
-  const { store, bucket } = fakeBucket();
+  const { store, bucket } = memoryBucket();
   const files = [
     png('a.png'),
     new File(['j'], 'b.JPG', { type: 'image/jpeg' }),
@@ -133,7 +109,7 @@ test('savePhotos stores PNG, JPG and HEIC at ref/i and keeps every name of the f
     'not a file',
     ...Array.from({ length: 8 }, (_, i) => png(`f${i}.png`)),
   ];
-  const names = await savePhotos(bucket as unknown as R2Bucket, 'FOTHY-CO-AB12CD', files);
+  const names = await savePhotos(bucket, 'FOTHY-CO-AB12CD', files);
   assert.deepEqual(names, ['a.png', 'b.JPG', 'c.heic', 'd.gif', 'e.png', 'f0.png', 'f1.png', 'f2.png', 'f3.png', 'f4.png', 'f5.png', 'f6.png']);
   assert.deepEqual([...store.keys()], ['0', '1', '2', '5', '6', '7', '8', '9', '10', '11'].map((n) => `FOTHY-CO-AB12CD/${n}`));
   assert.deepEqual([0, 1, 2].map((n) => store.get(`FOTHY-CO-AB12CD/${n}`)?.type), ['image/png', 'image/jpeg', 'image/heic']);
@@ -141,14 +117,14 @@ test('savePhotos stores PNG, JPG and HEIC at ref/i and keeps every name of the f
 
 // Catches: the upload still sending names only, or the email still asking for replies with images.
 test('submit with ORDER_PHOTOS bound: images stored under the reference, email links the orders page', async () => {
-  const { store, bucket } = fakeBucket();
-  const { db, inserts } = fakeDb(null);
+  const { store, bucket } = memoryBucket();
+  const { sql, db } = memoryDb();
   const res = await call(customOrder, '/submit', submit({ ...ORDER, photo_names: 'stale.png' }, [png('one.png'), png('two.png')]), env(db, bucket));
   assert.equal(res.headers.get('location'), '/custom-order/thanks');
-  const ref = String(inserts[0]?.[0]);
+  const { id: ref, photoNames } = savedOrder(sql);
   assert.match(ref, /^FOTHY-CO-[A-Z0-9]+$/);
   assert.deepEqual([...store.keys()], [`${ref}/0`, `${ref}/1`]);
-  assert.deepEqual(JSON.parse(String(inserts[0][3])).photoNames, ['one.png', 'two.png']);
+  assert.deepEqual(photoNames, ['one.png', 'two.png']);
   const studio = mailTo(STUDIO_EMAIL);
   const customer = mailTo(ORDER.email);
   assert.match(studio, /href="https:\/\/example\.test\/admin\/orders"/);
@@ -158,51 +134,65 @@ test('submit with ORDER_PHOTOS bound: images stored under the reference, email l
 
 // Catches: the names-only fallback broken when no bucket is bound.
 test('submit with ORDER_PHOTOS unbound: names only, emails as today', async () => {
-  const { db, inserts } = fakeDb(null);
+  const { sql, db } = memoryDb();
   const res = await call(customOrder, '/submit', submit({ ...ORDER, photo_names: 'one.png|two.png' }), env(db));
   assert.equal(res.headers.get('location'), '/custom-order/thanks');
-  assert.deepEqual(JSON.parse(String(inserts[0][3])).photoNames, ['one.png', 'two.png']);
+  assert.deepEqual(savedOrder(sql).photoNames, ['one.png', 'two.png']);
   assert.match(mailTo(STUDIO_EMAIL), /reply with the images/);
   assert.match(mailTo(ORDER.email), /reply to this email with images/);
 });
 
 // Catches: the form never sending the files, or the names-only wording shown when photos really upload.
 test('form sends the files only when ORDER_PHOTOS is bound', async () => {
-  const on = await (await call(customOrder, '/', {}, env(fakeDb(null).db, fakeBucket().bucket))).text();
+  const { db } = memoryDb();
+  const on = await (await call(customOrder, '/', {}, env(db, memoryBucket().bucket))).text();
   assert.match(on, /<input type="file" name="photos"/);
   assert.doesNotMatch(on, /reply to the confirmation email/);
-  const off = await (await call(customOrder, '/', {}, env(fakeDb(null).db))).text();
+  const off = await (await call(customOrder, '/', {}, env(db))).text();
   assert.doesNotMatch(off, /name="photos"/);
   assert.match(off, /reply to the confirmation email/);
 });
 
-const SAVED = { id: 'FOTHY-CO-AB12CD', brief_json: JSON.stringify({ photoNames: ['kept.png', 'lost.png'] }), created_at: 100 };
+/** A database with the studio account, another account and one saved order, kept.png and lost.png. */
+function seed() {
+  const { sql, db } = memoryDb();
+  const studio = addUser(sql, STUDIO_EMAIL);
+  const other = addUser(sql, 'someone@example.test');
+  sql.prepare(`INSERT INTO custom_orders (id, email, brief_json, created_at) VALUES (?, ?, ?, 100)`)
+    .run('FOTHY-CO-AB12CD', ORDER.email, JSON.stringify({ photoNames: ['kept.png', 'lost.png'] }));
+  return { db, studio, other };
+}
 
 // Catches: photos shown as names only, or a photo missing from R2 shown as a broken image.
 test('/admin/orders shows saved photos as thumbnail links and a missing one as "photo not saved"', async () => {
-  const { store, bucket } = fakeBucket();
+  const { store, bucket } = memoryBucket();
+  const { db, studio } = seed();
   // Another order's photo first, so this one is on the bucket list's second page.
   store.set('FOTHY-CO-OTHER1/0', { bytes: new Uint8Array([1]), type: 'image/png' });
   store.set('FOTHY-CO-AB12CD/0', { bytes: new Uint8Array([1]), type: 'image/png' });
-  const page = await (await call(adminApp(1), '/admin/orders', {}, env(fakeDb(STUDIO_EMAIL, [SAVED]).db, bucket))).text();
+  const page = await (await call(adminApp(studio), '/admin/orders', {}, env(db, bucket))).text();
   assert.match(page, /<a [^>]*href="\/admin\/orders\/photo\/FOTHY-CO-AB12CD\/0"[^>]*target="_blank"[^>]*><img [^>]*src="\/admin\/orders\/photo\/FOTHY-CO-AB12CD\/0"/);
   assert.match(page, /lost\.png: photo not saved/);
   assert.doesNotMatch(page, /photo\/FOTHY-CO-AB12CD\/1/);
 });
 
-// Catches: a photo served to anyone but the studio, or a missing or out-of-range photo served at all.
+// Catches: a photo served to anyone but the studio (a signed-out visitor, another
+// account, or a user id with no account, as when the route looks up the wrong id),
+// or a missing or out-of-range photo served at all.
 test('photo route serves the image only to the studio account', async () => {
-  const { store, bucket } = fakeBucket();
+  const { store, bucket } = memoryBucket();
+  const { db, studio, other } = seed();
+  const e = env(db, bucket);
   store.set('FOTHY-CO-AB12CD/0', { bytes: new Uint8Array([1, 2, 3]), type: 'image/png' });
   const path = '/admin/orders/photo/FOTHY-CO-AB12CD/0';
-  for (const [who, uid, email] of [['signed out', undefined, null], ['another account', 2, 'someone@example.test']] as const) {
-    assert.equal((await call(adminApp(uid), path, {}, env(fakeDb(email).db, bucket))).status, 404, `GET ${path} as ${who}`);
+  for (const [who, uid] of [['signed out', undefined], ['another account', other], ['unknown id', 999]] as const) {
+    assert.equal((await call(adminApp(uid), path, {}, e)).status, 404, `GET ${path} as ${who}`);
   }
-  const ok = await call(adminApp(1), path, {}, env(fakeDb(STUDIO_EMAIL).db, bucket));
+  const ok = await call(adminApp(studio), path, {}, e);
   assert.equal(ok.status, 200);
   assert.equal(ok.headers.get('content-type'), 'image/png');
   assert.deepEqual([...new Uint8Array(await ok.arrayBuffer())], [1, 2, 3]);
   for (const p of ['/admin/orders/photo/FOTHY-CO-AB12CD/1', '/admin/orders/photo/FOTHY-CO-AB12CD/12', '/admin/orders/photo/x/0']) {
-    assert.equal((await call(adminApp(1), p, {}, env(fakeDb(STUDIO_EMAIL).db, bucket))).status, 404, `GET ${p} as studio`);
+    assert.equal((await call(adminApp(studio), p, {}, e)).status, 404, `GET ${p} as studio`);
   }
 });
