@@ -6,7 +6,8 @@
 import { Hono } from 'hono';
 import { html } from 'hono/html';
 import { Layout } from '../views/layout';
-import { ORDER_STATUSES, isOrderStatus, setOrderStatus, studioOrders, type OrderRow } from '../lib/admin';
+import { ORDER_STATUSES, customOrderStatusLabel, isOrderStatus, setOrderStatus, studioOrders, type OrderRow } from '../lib/admin';
+import { XLSX_TYPE, xlsx } from '../lib/xlsx';
 import { csrfToken } from '../lib/csrf';
 import { formatEastern } from '../lib/version';
 import { ensureCustomOrdersTable, readBrief } from '../lib/custom-orders';
@@ -25,9 +26,30 @@ function statusOptions(selected: string) {
     html`<option value="${value}"${value === selected ? html` selected` : ''}>${label}</option>`);
 }
 
-function renderOrder(o: OrderRow, token: string, filter: string) {
+/** Every field of an order as [label, value], in the order the page and the Excel download show them. */
+function orderFields(o: OrderRow): [string, string][] {
   const b = readBrief(o.brief_json);
   const submitted = new Date(o.created_at * 1000);
+  return [
+    ['Name', b.name],
+    ['Email', b.email],
+    ['Phone', b.phone],
+    ['Shape', b.shape],
+    ['Length', b.length],
+    ['Quantity', b.quantity],
+    ['Deadline', b.deadline],
+    ['Styles', b.styles],
+    ['Finishes', b.finishes],
+    ['Same on all fingers', b.uniformity],
+    ...b.fingers.map(([label, value]): [string, string] => [label, value]),
+    ['Dream design', b.dreamDesign],
+    ['Photos', b.photos],
+    ['Reference', o.id],
+    ['Submitted', Number.isNaN(submitted.getTime()) ? '' : formatEastern(submitted)],
+  ];
+}
+
+function renderOrder(o: OrderRow, token: string, filter: string) {
   return html`<article class="adm-order">
         <h2 class="adm-order-ref">${o.id}</h2>
         <form class="adm-status" method="post" action="/admin/orders/${encodeURIComponent(o.id)}/status">
@@ -39,21 +61,7 @@ function renderOrder(o: OrderRow, token: string, filter: string) {
           <button type="submit" class="btn btn-secondary btn-sm">Save</button>
         </form>
         <dl class="adm-fields">
-          ${field('Name', b.name)}
-          ${field('Email', b.email)}
-          ${field('Phone', b.phone)}
-          ${field('Shape', b.shape)}
-          ${field('Length', b.length)}
-          ${field('Quantity', b.quantity)}
-          ${field('Deadline', b.deadline)}
-          ${field('Styles', b.styles)}
-          ${field('Finishes', b.finishes)}
-          ${field('Same on all fingers', b.uniformity)}
-          ${b.fingers.map(([label, value]) => field(label, value))}
-          ${field('Dream design', b.dreamDesign)}
-          ${field('Photos', b.photos)}
-          ${field('Reference', o.id)}
-          ${field('Submitted', Number.isNaN(submitted.getTime()) ? '' : formatEastern(submitted))}
+          ${orderFields(o).map(([label, value]) => field(label, value))}
         </dl>
       </article>`;
 }
@@ -86,6 +94,7 @@ admin.get('/orders', async (c) => {
               </select>
             </label>
             <button type="submit" class="btn btn-secondary btn-sm">Filter</button>
+            <a class="btn btn-secondary btn-sm" href="${filter ? `/admin/orders.xlsx?status=${filter}` : '/admin/orders.xlsx'}" download>Download to Excel</a>
           </form>
           ${orders.length === 0
             ? html`<p class="adm-empty">No orders yet</p>`
@@ -94,6 +103,25 @@ admin.get('/orders', async (c) => {
       </section>`,
     })
   );
+});
+
+/**
+ * GET /admin/orders.xlsx: the orders the page lists under the same ?status=
+ * filter, as an Excel file: a header row, then one row per order with its
+ * status and one column per field. Anyone but the studio gets the plain 404.
+ */
+admin.get('/orders.xlsx', async (c) => {
+  await ensureCustomOrdersTable(c.env.DB);
+  const filter = readFilter(c.req.query('status'));
+  const orders = await studioOrders(c.env.DB, c.get('user_id'), filter);
+  if (!orders) return c.notFound();
+  // The labels come from a blank order, so a filter with no orders still downloads the header row.
+  const header = ['Status', ...orderFields({ id: '', brief_json: '{}', created_at: 0, status: 'new' }).map(([label]) => label)];
+  const rows = orders.map((o) => [customOrderStatusLabel(o.status), ...orderFields(o).map(([, value]) => value)]);
+  c.header('Cache-Control', 'no-store');
+  c.header('Content-Type', XLSX_TYPE);
+  c.header('Content-Disposition', `attachment; filename="custom-orders${filter ? `-${filter}` : ''}.xlsx"`);
+  return c.body(xlsx('Custom orders', [header, ...rows]));
 });
 
 /**

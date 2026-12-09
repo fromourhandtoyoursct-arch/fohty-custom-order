@@ -3,28 +3,9 @@
 // migrations in an in-memory SQLite.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync } from 'node:sqlite';
 import { STUDIO_EMAIL, setOrderStatus, studioOrders } from '../src/lib/admin.ts';
-
-// The few D1 calls studioOrders makes, over node:sqlite with the real migrations.
-function memoryDb() {
-  const sql = new DatabaseSync(':memory:');
-  for (const f of ['0001_init.sql', '0002_custom_orders.sql']) {
-    sql.exec(readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
-  }
-  const prepare = (query: string, args: unknown[] = []) => ({
-    bind: (...a: unknown[]) => prepare(query, a),
-    first: async () => sql.prepare(query).get(...(args as never[])) ?? null,
-    all: async () => ({ results: sql.prepare(query).all(...(args as never[])) }),
-    run: async () => ({ meta: { changes: Number(sql.prepare(query).run(...(args as never[])).changes) } }),
-  });
-  return { sql, db: { prepare: (q: string) => prepare(q) } as unknown as D1Database };
-}
-
-function addUser(sql: DatabaseSync, email: string): number {
-  return Number(sql.prepare(`INSERT INTO users (email) VALUES (?)`).run(email).lastInsertRowid);
-}
+import { addUser, memoryDb } from './helpers/memory-db.ts';
 
 function addOrder(sql: DatabaseSync, id: string, createdAt: number) {
   sql.prepare(`INSERT INTO custom_orders (id, email, brief_json, created_at) VALUES (?, 'c@example.test', '{}', ?)`).run(id, createdAt);
