@@ -6,6 +6,7 @@ import { safeLog } from '../lib/redact';
 import { sendEmail } from '../lib/email';
 import { formatMoneyCents } from '../lib/money';
 import { sendGiftForOrder } from '../lib/gift-delivery';
+import { sendTrackingForOrder } from '../lib/tracking-email';
 import type { Env, HonoVars } from '../types';
 
 const webhooks = new Hono<{ Bindings: Env; Variables: HonoVars }>();
@@ -79,9 +80,14 @@ async function dispatchEvent(env: Env, event: SquareWebhookEvent): Promise<void>
   switch (event.type) {
     case 'order.created':
     case 'order.updated':
-    case 'order.fulfillment.updated':
       await handleOrderEvent(env, event);
       break;
+    case 'order.fulfillment.updated': {
+      const orderId = await handleOrderEvent(env, event);
+      // Shipped with a tracking number: email the buyer once (src/lib/tracking-email.ts).
+      if (orderId) await sendTrackingForOrder(env, orderId);
+      break;
+    }
     case 'payment.created':
     case 'payment.updated':
       await handlePaymentEvent(env, event);
@@ -113,10 +119,11 @@ interface OrderEventObject {
   order_fulfillment_updated?: { order_id?: string };
 }
 
-async function handleOrderEvent(env: Env, event: SquareWebhookEvent): Promise<void> {
+/** Link the order to its checkout attempt; returns the event's order id, if any. */
+async function handleOrderEvent(env: Env, event: SquareWebhookEvent): Promise<string | undefined> {
   const obj = (event.data?.object ?? {}) as OrderEventObject;
   const orderId = obj.order_created?.order_id ?? obj.order_updated?.order_id ?? obj.order_fulfillment_updated?.order_id ?? event.data?.id;
-  if (!orderId) return;
+  if (!orderId) return undefined;
 
   // Update checkout_attempts.square_order_id if we have a matching reference_id but no order_id yet.
   await env.DB.prepare(
@@ -126,6 +133,7 @@ async function handleOrderEvent(env: Env, event: SquareWebhookEvent): Promise<vo
          SELECT reference_id FROM (SELECT ? AS reference_id)
        )`
   ).bind(orderId, orderId).run().catch(() => undefined);
+  return orderId;
 }
 
 interface PaymentEventObject {
