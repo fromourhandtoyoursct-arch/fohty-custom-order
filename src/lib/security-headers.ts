@@ -16,7 +16,7 @@ const CSP = [
   "connect-src 'self'",
   "frame-ancestors 'none'",
   "base-uri 'self'",
-  "form-action 'self' https://square.link https://*.squareup.com",
+  "form-action 'self' https://square.link https://*.squareup.com https://checkout.square.site",
   "upgrade-insecure-requests",
 ].join('; ');
 
