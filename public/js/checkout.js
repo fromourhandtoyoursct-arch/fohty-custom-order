@@ -12,7 +12,13 @@
   var sideTotalEl = document.querySelector('[data-side-total]');
   var payBtn = document.querySelector('[data-pay-btn]');
 
-  var SHIPPING = { standard: 599, rush: 1499 };
+  // Prices come from the cards' data-ship-cents, which the server renders from
+  // SHIPPING_*_CENTS in src/lib/checkout.ts: no copy of them here.
+  var SHIPPING = {};
+  shipCards.forEach(function (card) {
+    var cents = parseInt(card.dataset.shipCents, 10);
+    if (cents >= 0) SHIPPING[card.dataset.shipChoose] = cents;
+  });
   var subtotalCents = sideSubtotalEl ? parseInt(sideSubtotalEl.dataset.sideSubtotal, 10) || 0 : 0;
   var currentShip = 'standard';
 
@@ -21,7 +27,9 @@
     return '$' + dollars.toFixed(2);
   }
   function updateTotals() {
-    var shipCents = SHIPPING[currentShip] || SHIPPING.standard;
+    var shipCents = currentShip in SHIPPING ? SHIPPING[currentShip] : SHIPPING.standard;
+    // No price on the cards: keep the server-rendered totals rather than show $NaN.
+    if (shipCents === undefined) return;
     if (sideShippingEl) sideShippingEl.textContent = fmt(shipCents);
     if (sideTotalEl) sideTotalEl.textContent = fmt(subtotalCents + shipCents);
     if (payBtn) {

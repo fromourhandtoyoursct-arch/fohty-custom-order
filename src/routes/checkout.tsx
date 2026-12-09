@@ -3,7 +3,7 @@ import { html } from 'hono/html';
 import { getCookie } from 'hono/cookie';
 import { Layout } from '../views/layout';
 import { ensureCartCookie, hydrateCartForCheckout, hydrateCartForDisplay, loadCart } from '../lib/cart';
-import { createCheckoutLink, CheckoutError, SHIPPING_STANDARD_CENTS } from '../lib/checkout';
+import { createCheckoutLink, CheckoutError, SHIPPING_RUSH_CENTS, SHIPPING_STANDARD_CENTS } from '../lib/checkout';
 import { captureCartEmail } from '../lib/abandoned-cart';
 import { csrfToken } from '../lib/csrf';
 import { formatMoneyCents } from '../lib/money';
@@ -209,14 +209,14 @@ checkout.get('/', async (c) => {
                       <span class="eyebrow">Shipping method</span>
                       <h2 class="co-review-head">How fast do you want it?</h2>
                       <div class="co-ship-grid">
-                        <div class="co-ship-card on" data-ship-choose="standard" tabindex="0" role="button" aria-pressed="true">
+                        <div class="co-ship-card on" data-ship-choose="standard" data-ship-cents="${SHIPPING_STANDARD_CENTS}" tabindex="0" role="button" aria-pressed="true">
                           <h4>Standard Shipping</h4>
-                          <p class="co-ship-price">$5.99</p>
+                          <p class="co-ship-price">${formatMoneyCents(SHIPPING_STANDARD_CENTS)}</p>
                           <p class="co-ship-desc">Delivered in 3 to 7 business days.</p>
                         </div>
-                        <div class="co-ship-card" data-ship-choose="rush" tabindex="0" role="button" aria-pressed="false">
+                        <div class="co-ship-card" data-ship-choose="rush" data-ship-cents="${SHIPPING_RUSH_CENTS}" tabindex="0" role="button" aria-pressed="false">
                           <h4>Rush Shipping</h4>
-                          <p class="co-ship-price">$14.99</p>
+                          <p class="co-ship-price">${formatMoneyCents(SHIPPING_RUSH_CENTS)}</p>
                           <p class="co-ship-desc">Ships next business day, priority delivery.</p>
                         </div>
                       </div>

@@ -72,11 +72,16 @@ test('bag drawer with one $29.99 item shows Standard shipping $5.99 and no free-
   // synchronous call, so once the await on it resumes the drawer is fully rendered.
   let rendered!: (t: string) => void;
   const subtotalShown = new Promise<string>((r) => { rendered = r; });
-  const els: Record<string, ReturnType<typeof el>> = {
+  // Stub only the drawer elements the real layout renders (bag page HTML), so dropping
+  // the drawer's shipping row from src/views/layout.tsx fails this test (review of #7, F1).
+  const page = await (await get('/', 'text/html')).text();
+  assert.match(page, /<span>Standard shipping<\/span><span data-drawer-shipping>/);
+  const stubs: Record<string, ReturnType<typeof el>> = {
     '[data-drawer]': el(), '[data-drawer-scrim]': el(), '[data-drawer-body]': el(), '[data-drawer-foot]': el(),
     '[data-drawer-subtotal]': el(rendered), '[data-drawer-warning]': el(), '[data-drawer-checkout]': el(),
     '[data-drawer-shipping]': el(),
   };
+  const els = Object.fromEntries(Object.entries(stubs).filter(([sel]) => new RegExp(`\\s${sel.slice(1, -1)}[\\s>=]`).test(page)));
   const openBtn = el();
   const document = {
     body: { style: {} },
@@ -96,4 +101,69 @@ test('bag drawer with one $29.99 item shows Standard shipping $5.99 and no free-
   assert.equal(els['[data-drawer-shipping]'].textContent, '$5.99');
   const drawerText = Object.values(els).map((e) => `${e.textContent} ${e.innerHTML}`).join(' ');
   assert.doesNotMatch(drawerText, /free shipping/i);
+});
+
+// Review of #7, F2: the checkout page's shipping cards and public/js/checkout.js took
+// their prices from their own copies ($5.99/$14.99 text and `{ standard: 599, rush: 1499 }`),
+// so a change to SHIPPING_*_CENTS in src/lib/checkout.ts left them showing the old price.
+// The route is bundled with the shared values swapped to 700/2000 cents, prices unlike the
+// old typed $5.99/$14.99, so a card that types its price fails here. Its own build: the
+// bag tests above need the real 599.
+test('checkout page shipping cards show and carry the shared SHIPPING_*_CENTS prices', async () => {
+  const swaps: Record<string, string> = {
+    'export const SHIPPING_STANDARD_CENTS = 599;': 'export const SHIPPING_STANDARD_CENTS = 700;',
+    'export const SHIPPING_RUSH_CENTS = 1499;': 'export const SHIPPING_RUSH_CENTS = 2000;',
+  };
+  const out = await build({
+    entryPoints: ['src/routes/checkout.tsx'], bundle: true, format: 'esm', platform: 'node', write: false, logLevel: 'silent',
+    plugins: [{
+      name: 'swap-shipping-cents',
+      setup(b) {
+        b.onLoad({ filter: /src[\\/]lib[\\/]checkout\.ts$/ }, ({ path }) => {
+          let contents = readFileSync(path, 'utf8');
+          for (const [from, to] of Object.entries(swaps)) {
+            assert.ok(contents.includes(from), `src/lib/checkout.ts no longer has: ${from}`);
+            contents = contents.replace(from, to);
+          }
+          return { contents, loader: 'ts' };
+        });
+      },
+    }],
+  });
+  const checkoutApp = (await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`)).default as App;
+  const res = await checkoutApp.request(
+    '/?mode=guest', { headers: { Cookie: `__Host-cart=${CART_ID}`, Accept: 'text/html' } }, ENV, CTX,
+  );
+  assert.equal(res.status, 200);
+  const page = await res.text();
+  for (const [method, cents, label] of [['standard', 700, '$7.00'], ['rush', 2000, '$20.00']] as const) {
+    const card = page.match(new RegExp(`<div class="co-ship-card[^"]*" data-ship-choose="${method}"[^>]*>[\\s\\S]*?</div>`))?.[0] ?? '';
+    assert.match(card, new RegExp(`data-ship-cents="${cents}"`), `${method} card: ${card}`);
+    assert.ok(card.includes(`<p class="co-ship-price">${label}</p>`), `${method} card: ${card}`);
+  }
+});
+
+test('checkout.js redraws shipping and total from the cards\' data-ship-cents, not its own copy', () => {
+  const pane = { ...el(), dataset: { stepPane: '1' } };
+  const card = (method: string, cents: string) => ({ ...el(), dataset: { shipChoose: method, shipCents: cents } });
+  // Prices unlike the old built-in 599/1499, so the old copy shows a wrong total here.
+  const cards = [card('standard', '700'), card('rush', '2000')];
+  const side = { ...el(), dataset: { sideSubtotal: '2999' } };
+  const els: Record<string, ReturnType<typeof el>> = {
+    '[data-side-subtotal]': side, '[data-side-shipping]': el(), '[data-side-total]': el(), '[data-pay-btn]': el(),
+  };
+  const all: Record<string, unknown[]> = { '[data-step-pane]': [pane], '[data-ship-choose]': cards };
+  const document = {
+    querySelector: (s: string) => els[s] ?? null,
+    querySelectorAll: (s: string) => all[s] ?? [],
+  };
+  runInNewContext(readFileSync(new URL('../public/js/checkout.js', import.meta.url), 'utf8'), {
+    document, window: { scrollTo() {} },
+  });
+  assert.equal(els['[data-side-shipping]'].textContent, '$7.00');
+  assert.equal(els['[data-side-total]'].textContent, '$36.99');
+  cards[1].listeners.click({});
+  assert.equal(els['[data-side-shipping]'].textContent, '$20.00');
+  assert.equal(els['[data-side-total]'].textContent, '$49.99');
+  assert.equal(els['[data-pay-btn]'].textContent, 'Pay $49.99 on Square →');
 });
