@@ -17,8 +17,8 @@ const { STUDIO_EMAIL } = await import('../src/lib/admin.ts');
 
 const RECIPIENT = 'friend@example.test';
 const RESEND = 'https://api.resend.com/emails';
-let mails: { to: string[]; subject: string }[] = [];
-/** When set, Resend refuses mail to the recipient (a failed gift email). */
+let mails: { to: string[]; subject: string; html: string }[] = [];
+/** When set, Resend refuses mail to the recipient with a 422, as it does for an address it rejects (a failed gift email). */
 let recipientFails = false;
 let sql: DatabaseSync;
 let env: Parameters<typeof sendDueGifts>[0];
@@ -30,7 +30,7 @@ before(() => {
     // Square and anything else the other crons call: 404, not 5xx, as squareFetch retries 5xx.
     if (url !== RESEND) return new Response('not stubbed', { status: 404 });
     const mail = JSON.parse(String(init?.body ?? '{}'));
-    if (recipientFails && mail.to.includes(RECIPIENT)) return new Response('refused', { status: 500 });
+    if (recipientFails && mail.to.includes(RECIPIENT)) return new Response('refused', { status: 422 });
     mails.push(mail);
     return Response.json({ id: 'e1' });
   }) as typeof fetch;
@@ -107,4 +107,23 @@ test('a gift email that fails on its date goes back to scheduled, tells the stud
   assert.deepEqual(await sendDueGifts(env, new Date('2026-12-13T13:00:00Z')), { due: 1, sent: 1 });
   assert.equal(toRecipient().length, 1);
   assert.equal(status('O-retry'), 'active');
+});
+
+// Bug (#0 F1): a recipient Resend always rejects went back to 'scheduled' after every
+// failure, so the gift was retried, and the studio emailed, every morning for ever.
+test('a gift email Resend always rejects is tried on its date and the next two days, then ends failed', async () => {
+  scheduledGift('O-reject', '2026-12-12');
+  recipientFails = true;
+  for (const day of ['12', '13']) {
+    assert.deepEqual(await sendDueGifts(env, new Date(`2026-12-${day}T13:00:00Z`)), { due: 1, sent: 0 });
+    assert.equal(status('O-reject'), 'scheduled', `not retried after the try on Dec ${day}`);
+  }
+  assert.deepEqual(await sendDueGifts(env, new Date('2026-12-14T13:00:00Z')), { due: 1, sent: 0 });
+  assert.equal(status('O-reject'), 'failed');
+  const studio = mails.filter((m) => m.to.includes(STUDIO_EMAIL));
+  assert.equal(studio.length, 3, 'one studio email per try');
+  assert.match(studio[2].html, /will not be tried again/, 'the final studio email does not say the gift is given up');
+
+  assert.deepEqual(await sendDueGifts(env, new Date('2026-12-15T13:00:00Z')), { due: 0, sent: 0 });
+  assert.equal(mails.length, 3, 'a fourth try, or another studio email, after the gift failed');
 });

@@ -6,7 +6,8 @@
  * is stored as 'scheduled' with its deliver_on date and no recipient email goes
  * out; the daily cron's `sendDueGifts` sends it on that date. A gift with no
  * date, an unreadable date, today or a past date is sent at payment. A recipient
- * email that fails is stored as 'scheduled' again, so the next daily run retries it.
+ * email that fails is stored as 'scheduled' again, so the next daily run retries it,
+ * until two days after its date, when it ends 'failed' and the studio is told to send it by hand.
  */
 import { STUDIO_EMAIL } from './admin';
 import { escapeHtml, sendEmail } from './email';
@@ -83,10 +84,10 @@ export async function sendGiftForOrder(env: Env, orderId: string, now: Date): Pr
     square_order_id: orderId, recipient_email: recipientEmail, recipient_name: recipientName,
     sender_name: senderName, gift_message: giftMessage, amount_cents: amount, gift_kind: kind,
   };
-  const sentNow = scheduled ? false : await deliverGift(env, row, easternDate(now));
-  const recipientNote = scheduled
+  const outcome = scheduled ? null : await deliverGift(env, row, easternDate(now));
+  const recipientNote = outcome === null
     ? `Recipient email will be sent on ${escapeHtml(deliverOn ?? '')}.`
-    : sentNow ? 'Recipient email was just sent.' : 'Recipient email failed to send. The daily gift run will try again tomorrow morning.';
+    : outcome === 'sent' ? 'Recipient email was just sent.' : `Recipient email failed to send. ${retryNote(outcome)}`;
 
   await sendEmail(env, {
     to: STUDIO_EMAIL,
@@ -100,7 +101,8 @@ export async function sendGiftForOrder(env: Env, orderId: string, now: Date): Pr
  * Daily cron: send each scheduled gift whose date is today or earlier (Eastern time).
  * One UPDATE claims the due rows (scheduled -> sending), so a retried or overlapping
  * run finds nothing left to send and no gift goes out twice. A gift whose email
- * fails goes back to 'scheduled' for the next day's run, and the studio is told.
+ * fails goes back to 'scheduled' for the next day's run (or ends 'failed' once
+ * RETRY_DAYS past its date), and the studio is told which.
  */
 export async function sendDueGifts(env: Env, now: Date): Promise<{ due: number; sent: number }> {
   const today = easternDate(now);
@@ -111,38 +113,54 @@ export async function sendDueGifts(env: Env, now: Date): Promise<{ due: number; 
   ).bind(today).all<GiftRow>();
   let sent = 0;
   for (const row of results ?? []) {
-    if (await deliverGift(env, row, today)) {
+    const outcome = await deliverGift(env, row, today);
+    if (outcome === 'sent') {
       sent++;
       continue;
     }
     await sendEmail(env, {
       to: STUDIO_EMAIL,
       subject: `Gift email failed: ${kindLabel(row.gift_kind)} for ${row.recipient_name || row.recipient_email}`,
-      html: `<p>The recipient email for Square order <code>${escapeHtml(row.square_order_id)}</code> (to ${escapeHtml(row.recipient_email)}) failed to send on ${escapeHtml(today)}. The daily gift run will try again tomorrow morning.</p>`,
+      html: `<p>The recipient email for Square order <code>${escapeHtml(row.square_order_id)}</code> (to ${escapeHtml(row.recipient_email)}) failed to send on ${escapeHtml(today)}. ${retryNote(outcome)}</p>`,
     }).catch(() => undefined);
   }
   return { due: results?.length ?? 0, sent };
 }
 
+/** Days after its date that a failed gift email is still retried: tries on the date and the 2 runs after it. */
+const RETRY_DAYS = 2;
+
 /**
  * Send the recipient email and record the outcome on the row. On failure the row goes
- * back to 'scheduled' so the next daily cron run tries again; an undated gift gets
+ * back to 'scheduled' so the next daily cron run tries again ('retry'), until RETRY_DAYS
+ * after its date, when it ends 'failed' and is not tried again. An undated gift gets
  * `today` as its date so the cron's `deliver_on <= today` selects it.
  */
-async function deliverGift(env: Env, row: GiftRow, today: string): Promise<boolean> {
+async function deliverGift(env: Env, row: GiftRow, today: string): Promise<'sent' | 'retry' | 'failed'> {
   const result = await sendEmail(env, { to: row.recipient_email, subject: giftSubject(row), html: giftEmailHtml(row) })
     .catch((err): { ok: false; error: string } => ({ ok: false, error: err instanceof Error ? err.message : String(err) }));
   if (result.ok) {
     await env.DB.prepare(
       `UPDATE gift_card_activations SET status = 'active', activated_at = unixepoch() WHERE square_order_id = ?`
     ).bind(row.square_order_id).run().catch(() => undefined);
-    return true;
+    return 'sent';
   }
   safeLog('gift_email.failed', { order_id: row.square_order_id, error: result.error ?? 'send_failed' });
-  await env.DB.prepare(
-    `UPDATE gift_card_activations SET status = 'scheduled', deliver_on = COALESCE(deliver_on, ?) WHERE square_order_id = ?`
-  ).bind(today, row.square_order_id).run().catch(() => undefined);
-  return false;
+  const after = await env.DB.prepare(
+    `UPDATE gift_card_activations
+       SET status = CASE WHEN date(COALESCE(deliver_on, ?), '+${RETRY_DAYS} days') <= ? THEN 'failed' ELSE 'scheduled' END,
+           deliver_on = COALESCE(deliver_on, ?)
+       WHERE square_order_id = ?
+       RETURNING status`
+  ).bind(today, today, today, row.square_order_id).first<{ status: string }>().catch(() => null);
+  // A row the UPDATE did not reach stays out of 'scheduled', so no run tries it again.
+  return after?.status === 'scheduled' ? 'retry' : 'failed';
+}
+
+function retryNote(outcome: 'retry' | 'failed'): string {
+  return outcome === 'retry'
+    ? 'The daily gift run will try again tomorrow morning.'
+    : 'It will not be tried again: please send the gift to the recipient by hand.';
 }
 
 function kindLabel(kind: string | null): string {
