@@ -3,7 +3,7 @@
 // c20261209T170320, which adds the end-to-end cases.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { STUDIO_EMAIL, isAdminEmail } from '../src/lib/admin.ts';
+import { STUDIO_EMAIL, customOrderStatusLabel, isAdminEmail } from '../src/lib/admin.ts';
 import { readBrief } from '../src/lib/custom-orders.ts';
 
 // Catches: a gate that lets another account, or a missing email, into /admin.
@@ -13,6 +13,17 @@ test('only the studio email passes the admin check', () => {
   }
   for (const email of ['someone@example.test', '', `x${STUDIO_EMAIL}`, `${STUDIO_EMAIL}.evil.test`, null, undefined]) {
     assert.equal(isAdminEmail(email), false, `isAdminEmail(${JSON.stringify(email)})`);
+  }
+});
+
+// Catches: the customer's /account/custom-orders badge printing a raw saved
+// status ("awaiting review", "spam") instead of the studio's label for it.
+test('customOrderStatusLabel shows each saved status by its label', () => {
+  for (const [saved, label] of [
+    ['awaiting-review', 'New'], [null, 'New'], ['new', 'New'], ['in-progress', 'In progress'],
+    ['done', 'Done'], ['spam', 'Spam'],
+  ] as const) {
+    assert.equal(customOrderStatusLabel(saved), label, `customOrderStatusLabel(${JSON.stringify(saved)})`);
   }
 });
 

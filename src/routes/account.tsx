@@ -6,6 +6,7 @@ import { csrfToken } from '../lib/csrf';
 import { squareFetch } from '../lib/square';
 import { formatMoneyCents } from '../lib/money';
 import { ensureCustomOrdersTable } from '../lib/custom-orders';
+import { customOrderStatusLabel, orderStatus } from '../lib/admin';
 import { requireAuth } from '../middleware/auth';
 import { pauseSubscription, resumeSubscription, cancelSubscription, retrieveSubscription } from '../lib/subscriptions';
 import type { Env, HonoVars } from '../types';
@@ -545,7 +546,7 @@ account.get('/custom-orders', async (c) => {
                       return html`<div class="acct-activity-row">
                         <span class="acct-activity-date">${date}</span>
                         <span class="acct-activity-name">${label}</span>
-                        <span class="acct-activity-badge acct-activity-badge-${o.status}">${o.status.replace(/-/g, ' ')}</span>
+                        <span class="acct-activity-badge acct-activity-badge-${orderStatus(o.status)}">${customOrderStatusLabel(o.status)}</span>
                         <span class="acct-activity-price">${brief.quantity || '1 set'}</span>
                       </div>`;
                     })}

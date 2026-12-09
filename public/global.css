@@ -2545,7 +2545,10 @@ p { margin-bottom: 1em; }
 .acct-activity-badge-canceled,
 .acct-activity-badge-cancelled { background: #f5d6d2; color: #a23a2e; }
 .acct-activity-badge-draft { background: #ede6d6; color: #5a7a68; }
-.acct-activity-badge-awaiting-review { background: #ede6d6; color: #2c4a38; }
+.acct-activity-badge-new { background: #ede6d6; color: #2c4a38; }
+.acct-activity-badge-in-progress { background: #E5EFE8; color: #3d6b4f; }
+.acct-activity-badge-done { background: #96c8aa; color: #FFFFFF; }
+.acct-activity-badge-spam { background: #f5d6d2; color: #a23a2e; }
 .acct-activity-badge-delivered { background: #96c8aa; color: #FFFFFF; }
 .acct-activity-price {
   font-family: var(--font-display); font-size: 16px;
@@ -2665,6 +2668,8 @@ p { margin-bottom: 1em; }
 .adm-fields { display: grid; grid-template-columns: 180px 1fr; gap: 6px 16px; font-size: 0.95rem; }
 .adm-fields dt { color: var(--ink-2); }
 .adm-fields dd { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.2em; }
+.adm-filter, .adm-status { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.adm-filter label, .adm-status label { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 0.95rem; }
 
 /* --- Mobile breakpoints --- */
 @media (max-width: 980px) {

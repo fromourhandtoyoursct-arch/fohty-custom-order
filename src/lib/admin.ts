@@ -9,19 +9,64 @@ export function isAdminEmail(email: string | null | undefined): boolean {
   return typeof email === 'string' && email.trim().toLowerCase() === STUDIO_EMAIL.toLowerCase();
 }
 
-export interface OrderRow { id: string; brief_json: string; created_at: number }
+/** The statuses the studio can set on a custom order, as saved and as shown. */
+export const ORDER_STATUSES = [
+  ['new', 'New'], ['in-progress', 'In progress'], ['done', 'Done'], ['spam', 'Spam'],
+] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number][0];
+
+export function isOrderStatus(v: unknown): v is OrderStatus {
+  return ORDER_STATUSES.some(([value]) => value === v);
+}
+
+/** A saved status as one of ORDER_STATUSES: 'awaiting-review' (the table's default) and any other value read as New. */
+export function orderStatus(saved: unknown): OrderStatus {
+  return isOrderStatus(saved) ? saved : 'new';
+}
+
+/** The shown label of a saved status, read as orderStatus() reads it. */
+export function customOrderStatusLabel(saved: unknown): string {
+  const status = orderStatus(saved);
+  return ORDER_STATUSES.find(([value]) => value === status)![1];
+}
+
+export interface OrderRow { id: string; brief_json: string; created_at: number; status: OrderStatus }
+
+async function isStudio(db: D1Database, userId: number | null | undefined): Promise<boolean> {
+  if (!userId) return false;
+  const user = await db.prepare(`SELECT email FROM users WHERE id = ?`).bind(userId).first<{ email: string }>();
+  return isAdminEmail(user?.email);
+}
 
 /**
  * Every saved custom order, newest first, for the studio account only. The
  * check and the read are one step, so no page can list orders without it:
  * null for a signed-out visitor, an unknown user id or any other email.
+ * A filter that is one of ORDER_STATUSES lists only that status; any other
+ * filter (none, or an unknown one) lists every order but Spam.
  */
-export async function studioOrders(db: D1Database, userId: number | null | undefined): Promise<OrderRow[] | null> {
-  if (!userId) return null;
-  const user = await db.prepare(`SELECT email FROM users WHERE id = ?`).bind(userId).first<{ email: string }>();
-  if (!isAdminEmail(user?.email)) return null;
+export async function studioOrders(
+  db: D1Database, userId: number | null | undefined, filter?: string
+): Promise<OrderRow[] | null> {
+  if (!(await isStudio(db, userId))) return null;
   const rows = await db.prepare(
-    `SELECT id, brief_json, created_at FROM custom_orders ORDER BY created_at DESC, rowid DESC`
-  ).all<OrderRow>();
-  return rows.results ?? [];
+    `SELECT id, status, brief_json, created_at FROM custom_orders ORDER BY created_at DESC, rowid DESC`
+  ).all<Omit<OrderRow, 'status'> & { status: unknown }>();
+  const orders = (rows.results ?? []).map((r) => ({ ...r, status: orderStatus(r.status) }));
+  return isOrderStatus(filter)
+    ? orders.filter((o) => o.status === filter)
+    : orders.filter((o) => o.status !== 'spam');
+}
+
+/**
+ * Saves a status on one order, for the studio account only. False, with
+ * nothing saved, for any other user, a status not in ORDER_STATUSES or an
+ * order id that does not exist.
+ */
+export async function setOrderStatus(
+  db: D1Database, userId: number | null | undefined, id: string, status: string
+): Promise<boolean> {
+  if (!isOrderStatus(status) || !(await isStudio(db, userId))) return false;
+  const res = await db.prepare(`UPDATE custom_orders SET status = ? WHERE id = ?`).bind(status, id).run();
+  return (res.meta?.changes ?? 0) > 0;
 }
