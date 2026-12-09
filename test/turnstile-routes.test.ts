@@ -169,13 +169,16 @@ test('custom order page and thanks page read as a quote request', async () => {
   }
 });
 
-// Catches: the studio or customer email still calling it an order brief with no price to follow.
+// Catches: the studio or customer email still calling it an order brief with no price to
+// follow, or either email's body dropping the quote wording or the no-payment sentence.
 test('custom order submit: both emails read as a quote request', async () => {
   await call(customOrder, '/submit', post(ORDER), {});
   assert.equal(mails.length, 2);
   for (const m of mails) {
     assert.match(m.subject, QUOTE, `subject: ${m.subject}`);
+    assert.match(m.html, QUOTE, `email: ${m.subject}`);
     assert.match(m.html, PRICE, `email: ${m.subject}`);
+    assert.match(m.html, NO_PAYMENT, `email: ${m.subject}`);
     assert.doesNotMatch(m.subject + m.html, /—/, `email: ${m.subject} has an em dash`);
   }
 });
