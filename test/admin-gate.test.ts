@@ -41,7 +41,7 @@ test('readBrief returns every field the form saves', () => {
     shape: 'Almond', length: 'Short', quantity: '2', deadline: '2026-12-20',
     styles: 'French Tip, Foil', finishes: 'Matte', uniformity: 'No, I want variety',
     fingers: [['Thumb', 'crystals'], ['Index', 'dots'], ['Middle', 'gold'], ['Ring', 'stripe'], ['Pinky', 'plain']],
-    dreamDesign: 'Winter frost', photos: 'nails.png, idea.jpg',
+    dreamDesign: 'Winter frost', photos: ['nails.png', 'idea.jpg'],
   });
 });
 
@@ -51,7 +51,7 @@ test('readBrief gives every field blank for an empty or unreadable brief', () =>
     name: '', email: '', phone: '', shape: '', length: '', quantity: '', deadline: '',
     styles: '', finishes: '', uniformity: '',
     fingers: [['Thumb', ''], ['Index', ''], ['Middle', ''], ['Ring', ''], ['Pinky', '']],
-    dreamDesign: '', photos: '',
+    dreamDesign: '', photos: [],
   };
   for (const json of ['{}', 'not json', '[]', 'null', '{"phone":5,"styles":"x","fingers":null}']) {
     assert.deepEqual(readBrief(json), blank, `readBrief(${json})`);

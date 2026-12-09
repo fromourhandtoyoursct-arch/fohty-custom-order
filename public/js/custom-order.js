@@ -89,34 +89,90 @@
     });
   });
 
-  // File upload (client-side: capture names only)
+  // File upload. With [data-co-upload] (the ORDER_PHOTOS bucket is bound) the chosen
+  // files are kept in the named input so the images are sent; otherwise names only.
   var fileInput = document.querySelector('[data-co-files]');
   var drop = document.querySelector('[data-co-drop]');
   var tags = document.querySelector('[data-co-photo-tags]');
   var hidden = document.querySelector('[data-co-photo-names]');
+  var skipped = document.querySelector('[data-co-photo-skipped]');
+  var upload = fileInput && fileInput.hasAttribute('data-co-upload') ? fileInput : null;
+  var accept = upload ? upload.accept.split(',') : [];
+  var maxPhotos = upload ? parseInt(upload.dataset.coMax, 10) : Infinity;
+  var maxBytes = upload ? parseInt(upload.dataset.coMaxBytes, 10) : Infinity;
+  var maxTotal = upload ? parseInt(upload.dataset.coMaxTotal, 10) : Infinity;
   var photoList = [];
+  var pending = 0;
+  function totalBytes() {
+    return photoList.reduce(function (sum, f) { return sum + f.size; }, 0);
+  }
+  // A HEIC becomes a JPEG where this browser can draw it (Safari, so iPhones), since only
+  // Safari can show a HEIC on the orders page; elsewhere it is sent as it is.
+  function toJpeg(f) {
+    var heic = /^image\/hei[cf]$/.test(f.type) || (!f.type && /\.hei[cf]$/i.test(f.name));
+    if (!upload || !heic || typeof createImageBitmap !== 'function') return Promise.resolve(f);
+    return createImageBitmap(f).then(function (bmp) {
+      var canvas = document.createElement('canvas');
+      canvas.width = bmp.width;
+      canvas.height = bmp.height;
+      canvas.getContext('2d').drawImage(bmp, 0, 0);
+      return new Promise(function (resolve) {
+        canvas.toBlob(function (blob) {
+          resolve(blob ? new File([blob], f.name.replace(/\.hei[cf]$/i, '') + '.jpg', { type: 'image/jpeg' }) : f);
+        }, 'image/jpeg', 0.9);
+      });
+    }).catch(function () { return f; });
+  }
+  // The server's own check (src/lib/order-photos.ts photoType): the MIME type, or the extension when there is none.
+  function allowed(f) {
+    if (!upload) return true;
+    var ok = f.type ? accept.indexOf(f.type) >= 0 : accept.indexOf('.' + (f.name.split('.').pop() || '').toLowerCase()) >= 0;
+    return ok && f.size > 0 && f.size <= maxBytes;
+  }
+  function syncUpload() {
+    if (!upload) return;
+    try {
+      var dt = new DataTransfer();
+      photoList.forEach(function (f) { dt.items.add(f); });
+      upload.files = dt.files;
+    } catch (e) { /* no DataTransfer: the input keeps its last pick */ }
+  }
   function renderPhotos() {
+    syncUpload();
     if (!tags) return;
-    tags.innerHTML = photoList.map(function (name, i) {
-      var safe = name.replace(/[&<>"]/g, function (c) {
+    tags.innerHTML = photoList.map(function (f, i) {
+      var safe = f.name.replace(/[&<>"]/g, function (c) {
         return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
       });
       return '<span class="co-photo-tag">' + safe + '<button type="button" class="co-photo-rm" data-co-rm="' + i + '" aria-label="Remove">×</button></span>';
     }).join('');
-    if (hidden) hidden.value = photoList.join('|');
+    if (hidden) hidden.value = photoList.map(function (f) { return f.name; }).join('|');
   }
+  // Submit waits while a pick is converted, so the form never goes without it.
   function addFiles(files) {
-    Array.from(files || []).forEach(function (f) { photoList.push(f.name); });
-    renderPhotos();
+    pending++;
+    if (submitBtn) submitBtn.disabled = true;
+    return Promise.all(Array.from(files || []).map(toJpeg)).then(function (ready) {
+      var left = false;
+      ready.forEach(function (f) {
+        if (allowed(f) && photoList.length < maxPhotos && totalBytes() + f.size <= maxTotal) photoList.push(f);
+        else left = true;
+      });
+      if (skipped) skipped.hidden = !left;
+      renderPhotos();
+    }).then(function () {
+      pending--;
+      if (submitBtn && pending === 0) submitBtn.disabled = false;
+    });
   }
-  if (fileInput) fileInput.addEventListener('change', function (e) { addFiles(e.target.files); });
+  if (fileInput) fileInput.addEventListener('change', function (e) { return addFiles(e.target.files); });
   if (drop) {
     drop.addEventListener('dragover', function (e) { e.preventDefault(); drop.classList.add('on'); });
     drop.addEventListener('dragleave', function () { drop.classList.remove('on'); });
     drop.addEventListener('drop', function (e) {
       e.preventDefault();
       drop.classList.remove('on');
-      addFiles(e.dataTransfer && e.dataTransfer.files);
+      return addFiles(e.dataTransfer && e.dataTransfer.files);
     });
   }
   if (tags) {

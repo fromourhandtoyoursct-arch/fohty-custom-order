@@ -7,6 +7,7 @@ import { sendEmail } from '../lib/email';
 import { turnstileWidget, verifyTurnstile } from '../lib/turnstile';
 import { STUDIO_EMAIL } from '../lib/admin';
 import { ensureCustomOrdersTable } from '../lib/custom-orders';
+import { MAX_PHOTOS, MAX_PHOTO_BYTES, MAX_TOTAL_BYTES, PHOTO_ACCEPT, PHOTO_HINT, savePhotos } from '../lib/order-photos';
 import type { Env, HonoVars } from '../types';
 
 const customOrder = new Hono<{ Bindings: Env; Variables: HonoVars }>();
@@ -205,11 +206,15 @@ customOrder.get('/', (c) => {
                     <label>Inspiration photos (optional)</label>
                     <label class="co-upload" data-co-drop>
                       <span class="co-upload-text">Tap to add photos or <span class="co-upload-browse">browse</span></span>
-                      <span class="co-upload-hint">PNG, JPG, HEIC up to 10MB each — names sent with your brief; reply to the confirmation email to attach the actual images.</span>
-                      <input type="file" multiple accept="image/*" data-co-files style="display:none;">
+                      ${c.env.ORDER_PHOTOS
+                        ? html`<span class="co-upload-hint">${PHOTO_HINT}</span>
+                      <input type="file" name="photos" multiple accept="${PHOTO_ACCEPT}" data-co-max="${MAX_PHOTOS}" data-co-max-bytes="${MAX_PHOTO_BYTES}" data-co-max-total="${MAX_TOTAL_BYTES}" data-co-files data-co-upload style="display:none;">`
+                        : html`<span class="co-upload-hint">PNG, JPG, HEIC up to 10MB each — names sent with your brief; reply to the confirmation email to attach the actual images.</span>
+                      <input type="file" multiple accept="image/*" data-co-files style="display:none;">`}
                     </label>
                     <input type="hidden" name="photo_names" data-co-photo-names value="">
                     <div class="co-photo-tags" data-co-photo-tags></div>
+                    <p class="co-inline-error" data-co-photo-skipped hidden>Some photos were left out. ${PHOTO_HINT}</p>
                   </div>
                 </div>
                 ${turnstileWidget(c.env.TURNSTILE_SITE_KEY)}
@@ -302,7 +307,7 @@ customOrder.post('/submit', async (c) => {
     ring: get('finger_ring'),
     pinky: get('finger_pinky'),
   };
-  const photoNames = get('photo_names').split('|').filter(Boolean).slice(0, 12);
+  const namedPhotos = get('photo_names').split('|').filter(Boolean).slice(0, MAX_PHOTOS);
 
   if (!firstName || !email) {
     return c.redirect('/custom-order?error=missing_fields', 303);
@@ -317,6 +322,12 @@ customOrder.post('/submit', async (c) => {
   }
 
   const ref = 'FOTHY-CO-' + Math.random().toString(36).toUpperCase().slice(-6);
+
+  // With the bucket bound the images themselves are sent; with none sent (or no bucket),
+  // the names the page captured are kept as before and list as "photo not saved".
+  const bucket = c.env.ORDER_PHOTOS;
+  const uploaded = bucket ? await savePhotos(bucket, ref, (await c.req.formData()).getAll('photos')) : [];
+  const photoNames = uploaded.length > 0 ? uploaded : namedPhotos;
 
   // Persist the brief so it shows up in /account.
   try {
@@ -339,8 +350,9 @@ customOrder.post('/submit', async (c) => {
     ref, firstName, lastName, email, phone,
     shape, length, quantity, deadline,
     styles, finishes, uniformity, fingers, dreamDesign, photoNames,
+    ordersPage: bucket ? `${c.env.SITE_ORIGIN}/admin/orders` : undefined,
   });
-  const customerHtml = buildCustomerEmail({ firstName, ref });
+  const customerHtml = buildCustomerEmail({ firstName, ref, askForPhotos: !bucket });
 
   // Fire both, don't block on the second.
   c.executionCtx.waitUntil(
@@ -384,6 +396,8 @@ interface StudioEmailParams {
   fingers: { thumb: string; index: string; middle: string; ring: string; pinky: string };
   dreamDesign: string;
   photoNames?: string[];
+  /** The orders page that shows the saved photos; unset when they are names only. */
+  ordersPage?: string;
 }
 
 function buildStudioEmail(p: StudioEmailParams): string {
@@ -415,21 +429,21 @@ function buildStudioEmail(p: StudioEmailParams): string {
           ${fingerRows}
         </table>
         ${p.dreamDesign ? `<div style="margin-top:20px;padding:14px;background:#F5F0E8;border-radius:8px;"><strong style="font-size:13px;color:#5a7a68;">Dream design</strong><p style="margin:8px 0 0;color:#2c4a38;white-space:pre-wrap;">${esc(p.dreamDesign)}</p></div>` : ''}
-        ${p.photoNames && p.photoNames.length > 0 ? `<div style="margin-top:14px;padding:14px;background:#F5F0E8;border-radius:8px;"><strong style="font-size:13px;color:#5a7a68;">Inspiration photos attached by name</strong><ul style="margin:8px 0 0;padding-left:18px;color:#2c4a38;font-size:14px;">${p.photoNames.map((n) => `<li>${esc(n)}</li>`).join('')}</ul><p style="margin:8px 0 0;font-size:12px;color:#5a7a68;font-style:italic;">Ask ${esc(p.firstName)} to reply with the images.</p></div>` : ''}
+        ${p.photoNames && p.photoNames.length > 0 ? `<div style="margin-top:14px;padding:14px;background:#F5F0E8;border-radius:8px;"><strong style="font-size:13px;color:#5a7a68;">${p.ordersPage ? 'Inspiration photos' : 'Inspiration photos attached by name'}</strong><ul style="margin:8px 0 0;padding-left:18px;color:#2c4a38;font-size:14px;">${p.photoNames.map((n) => `<li>${esc(n)}</li>`).join('')}</ul><p style="margin:8px 0 0;font-size:12px;color:#5a7a68;font-style:italic;">${p.ordersPage ? `See the photos on the <a href="${esc(p.ordersPage)}" style="color:#2c4a38;">orders page</a>.` : `Ask ${esc(p.firstName)} to reply with the images.`}</p></div>` : ''}
         <p style="margin-top:24px;font-size:13px;color:#5a7a68;">Reply directly to this email to reach ${esc(p.firstName)}.</p>
       </td></tr>
     </table>
   </body></html>`;
 }
 
-function buildCustomerEmail(p: { firstName: string; ref: string }): string {
+function buildCustomerEmail(p: { firstName: string; ref: string; askForPhotos: boolean }): string {
   return `<!DOCTYPE html><html><body style="font-family:Helvetica,Arial,sans-serif;color:#2c4a38;background:#F5F0E8;padding:40px;">
     <table style="max-width:520px;margin:0 auto;background:#fefdfb;border-radius:12px;padding:32px;border:1px solid #b8d4c4;">
       <tr><td>
         <h1 style="font-family:Georgia,serif;font-size:24px;margin:0 0 16px;color:#2c4a38;">You're all set, ${esc(p.firstName)}!</h1>
         <p style="font-size:15px;line-height:1.55;">We've received your custom order brief (<strong>${esc(p.ref)}</strong>) and we're so excited to create something just for you.</p>
         <p style="font-size:15px;line-height:1.55;">We'll be in touch within 1 to 2 business days to talk through your design and get things started.</p>
-        <p style="font-size:15px;line-height:1.55;">Have inspiration photos? Just reply to this email with images and we'll add them to your brief.</p>
+        ${p.askForPhotos ? `<p style="font-size:15px;line-height:1.55;">Have inspiration photos? Just reply to this email with images and we'll add them to your brief.</p>` : ''}
         <p style="font-style:italic;color:#96c8aa;margin-top:32px;font-family:Georgia,serif;">With love,<br>From Our Hand To Yours</p>
       </td></tr>
     </table>

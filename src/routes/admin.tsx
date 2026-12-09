@@ -6,7 +6,8 @@
 import { Hono } from 'hono';
 import { html } from 'hono/html';
 import { Layout } from '../views/layout';
-import { ORDER_STATUSES, customOrderStatusLabel, isOrderStatus, setOrderStatus, studioOrders, type OrderRow } from '../lib/admin';
+import { ORDER_STATUSES, customOrderStatusLabel, isOrderStatus, isStudioUser, setOrderStatus, studioOrders, type OrderRow } from '../lib/admin';
+import { MAX_PHOTOS, photoKey, photoView, savedPhotos } from '../lib/order-photos';
 import { XLSX_TYPE, xlsx } from '../lib/xlsx';
 import { csrfToken } from '../lib/csrf';
 import { formatEastern } from '../lib/version';
@@ -26,6 +27,22 @@ function statusOptions(selected: string) {
     html`<option value="${value}"${value === selected ? html` selected` : ''}>${label}</option>`);
 }
 
+/**
+ * Each photo as a thumbnail that opens full size, or its name when R2 does not
+ * have it. A HEIC (sent from a browser that could not convert it to JPEG) is a
+ * named link: only Safari can draw one, so an <img> would be broken elsewhere.
+ */
+function photoList(ref: string, names: string[], saved: Map<string, string>) {
+  return html`<dt>Photos</dt>
+          <dd class="adm-photos">${names.map((name, n) => {
+            const url = `/admin/orders/photo/${ref}/${n}`;
+            const view = photoView(saved, ref, n);
+            if (view === 'missing') return html`<span class="adm-photo-missing">${name}: photo not saved</span>`;
+            if (view === 'file') return html`<a class="adm-photo adm-photo-file" href="${url}" target="_blank" rel="noopener">${name} (HEIC, open full size)</a>`;
+            return html`<a class="adm-photo" href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${name}" loading="lazy"></a>`;
+          })}</dd>`;
+}
+
 /** Every field of an order as [label, value], in the order the page and the Excel download show them. */
 function orderFields(o: OrderRow): [string, string][] {
   const b = readBrief(o.brief_json);
@@ -43,13 +60,13 @@ function orderFields(o: OrderRow): [string, string][] {
     ['Same on all fingers', b.uniformity],
     ...b.fingers.map(([label, value]): [string, string] => [label, value]),
     ['Dream design', b.dreamDesign],
-    ['Photos', b.photos],
+    ['Photos', b.photos.join(', ')],
     ['Reference', o.id],
     ['Submitted', Number.isNaN(submitted.getTime()) ? '' : formatEastern(submitted)],
   ];
 }
 
-function renderOrder(o: OrderRow, token: string, filter: string) {
+function renderOrder(o: OrderRow, token: string, filter: string, saved: Map<string, string>) {
   return html`<article class="adm-order">
         <h2 class="adm-order-ref">${o.id}</h2>
         <form class="adm-status" method="post" action="/admin/orders/${encodeURIComponent(o.id)}/status">
@@ -61,7 +78,8 @@ function renderOrder(o: OrderRow, token: string, filter: string) {
           <button type="submit" class="btn btn-secondary btn-sm">Save</button>
         </form>
         <dl class="adm-fields">
-          ${orderFields(o).map(([label, value]) => field(label, value))}
+          ${orderFields(o).map(([label, value]) =>
+            label === 'Photos' ? photoList(o.id, readBrief(o.brief_json).photos, saved) : field(label, value))}
         </dl>
       </article>`;
 }
@@ -78,6 +96,7 @@ admin.get('/orders', async (c) => {
   const orders = await studioOrders(c.env.DB, c.get('user_id'), filter);
   if (!orders) return c.notFound();
   const token = csrfToken(c);
+  const saved = orders.length > 0 ? await savedPhotos(c.env.ORDER_PHOTOS) : new Map<string, string>();
   c.header('Cache-Control', 'no-store');
   return c.html(
     Layout({
@@ -98,7 +117,7 @@ admin.get('/orders', async (c) => {
           </form>
           ${orders.length === 0
             ? html`<p class="adm-empty">No orders yet</p>`
-            : orders.map((o) => renderOrder(o, token, filter))}
+            : orders.map((o) => renderOrder(o, token, filter, saved))}
         </div>
       </section>`,
     })
@@ -136,6 +155,22 @@ admin.post('/orders/:id/status', async (c) => {
   await ensureCustomOrdersTable(c.env.DB);
   if (!(await setOrderStatus(c.env.DB, c.get('user_id'), c.req.param('id'), status))) return c.notFound();
   return c.redirect(filter ? `/admin/orders?status=${filter}` : '/admin/orders', 303);
+});
+
+/** GET /admin/orders/photo/:ref/:n: one saved photo, full size, for the studio only. */
+admin.get('/orders/photo/:ref/:n', async (c) => {
+  const { ref, n } = c.req.param();
+  if (!/^FOTHY-CO-[A-Z0-9]+$/.test(ref) || !/^\d{1,2}$/.test(n) || Number(n) >= MAX_PHOTOS) return c.notFound();
+  if (!(await isStudioUser(c.env.DB, c.get('user_id')))) return c.notFound();
+  const photo = await c.env.ORDER_PHOTOS?.get(photoKey(ref, Number(n)));
+  if (!photo) return c.notFound();
+  return new Response(photo.body, {
+    headers: {
+      'Content-Type': photo.httpMetadata?.contentType ?? 'application/octet-stream',
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
 });
 
 export default admin;

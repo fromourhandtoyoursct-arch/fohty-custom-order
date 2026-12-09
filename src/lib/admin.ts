@@ -32,7 +32,8 @@ export function customOrderStatusLabel(saved: unknown): string {
 
 export interface OrderRow { id: string; brief_json: string; created_at: number; status: OrderStatus }
 
-async function isStudio(db: D1Database, userId: number | null | undefined): Promise<boolean> {
+/** True only when the signed-in user id belongs to the studio account. */
+export async function isStudioUser(db: D1Database, userId: number | null | undefined): Promise<boolean> {
   if (!userId) return false;
   const user = await db.prepare(`SELECT email FROM users WHERE id = ?`).bind(userId).first<{ email: string }>();
   return isAdminEmail(user?.email);
@@ -48,7 +49,7 @@ async function isStudio(db: D1Database, userId: number | null | undefined): Prom
 export async function studioOrders(
   db: D1Database, userId: number | null | undefined, filter?: string
 ): Promise<OrderRow[] | null> {
-  if (!(await isStudio(db, userId))) return null;
+  if (!(await isStudioUser(db, userId))) return null;
   const rows = await db.prepare(
     `SELECT id, status, brief_json, created_at FROM custom_orders ORDER BY created_at DESC, rowid DESC`
   ).all<Omit<OrderRow, 'status'> & { status: unknown }>();
@@ -66,7 +67,7 @@ export async function studioOrders(
 export async function setOrderStatus(
   db: D1Database, userId: number | null | undefined, id: string, status: string
 ): Promise<boolean> {
-  if (!isOrderStatus(status) || !(await isStudio(db, userId))) return false;
+  if (!isOrderStatus(status) || !(await isStudioUser(db, userId))) return false;
   const res = await db.prepare(`UPDATE custom_orders SET status = ? WHERE id = ?`).bind(status, id).run();
   return (res.meta?.changes ?? 0) > 0;
 }

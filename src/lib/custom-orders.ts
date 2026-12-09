@@ -37,6 +37,7 @@ export function readBrief(json: string) {
     uniformity: text(raw.uniformity),
     fingers: FINGERS.map(([key, label]) => [label, text(fingers[key])] as const),
     dreamDesign: text(raw.dreamDesign),
-    photos: list(raw.photoNames).join(', '),
+    // A list, not joined: photo i is stored at `${ref}/${i}` (lib/order-photos.ts).
+    photos: list(raw.photoNames),
   };
 }

@@ -20,6 +20,8 @@ export interface Env {
   ASSETS: Fetcher;
   /** Cloudflare version metadata: the running version's ID and upload time. */
   CF_VERSION_METADATA?: WorkerVersionMetadata;
+  /** R2 bucket for custom order inspiration photos; unbound, the form sends names only. */
+  ORDER_PHOTOS?: R2Bucket;
 
   // Vars
   SQUARE_API_BASE: string;
