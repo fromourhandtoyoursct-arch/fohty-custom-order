@@ -78,14 +78,18 @@ function post(fields: Record<string, string>): RequestInit {
 const ORDER = { firstName: 'Ana', lastName: 'B', email: 'ana@example.test' };
 const CONTACT = { name: 'Ana', email: 'ana@example.test', message: 'Hello' };
 
-// Catches: the widget missing from either form with a site key, or shown with none.
+// Catches: the widget missing from either form with a site key, or shown with none;
+// and the widget markup dropping the /js/turnstile-guard.js tag (E2: a no-token
+// contact submit would then reach the server and lose the typed message).
 test('both forms render the widget only when TURNSTILE_SITE_KEY is set', async () => {
   for (const [app, path] of [[() => customOrder, '/'], [() => subs, '/']] as const) {
     const on = await (await call(app(), path, {}, { site: 'site-1' })).res.text();
     assert.match(on, /class="cf-turnstile" data-sitekey="site-1"/, `GET ${path} with key`);
     assert.match(on, /data-turnstile-error hidden/, `GET ${path} with key`);
+    assert.match(on, /<script src="\/js\/turnstile-guard\.js" defer><\/script>/, `GET ${path} with key`);
     const off = await (await call(app(), path, {}, {})).res.text();
     assert.doesNotMatch(off, /cf-turnstile/, `GET ${path} without key`);
+    assert.doesNotMatch(off, /turnstile-guard/, `GET ${path} without key`);
   }
 });
 
