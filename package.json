@@ -10,7 +10,7 @@
     "db:migrate:local": "wrangler d1 migrations apply fothy --local",
     "db:migrate": "wrangler d1 migrations apply fothy --remote",
     "typecheck": "tsc --noEmit",
-    "test": "node --max-old-space-size=4096 --test test/turnstile.test.ts test/turnstile-guard.test.ts test/turnstile-routes.test.ts"
+    "test": "node --max-old-space-size=4096 --import ./scripts/ts-hooks.mjs --test 'test/*.test.ts'"
   },
   "dependencies": {
     "hono": "^4.6.0"
