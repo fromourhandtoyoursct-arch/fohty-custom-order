@@ -5,6 +5,8 @@ import { csrfToken } from '../lib/csrf';
 import { consume } from '../lib/rate-limit';
 import { sendEmail } from '../lib/email';
 import { turnstileWidget, verifyTurnstile } from '../lib/turnstile';
+import { STUDIO_EMAIL } from '../lib/admin';
+import { ensureCustomOrdersTable } from '../lib/custom-orders';
 import type { Env, HonoVars } from '../types';
 
 const customOrder = new Hono<{ Bindings: Env; Variables: HonoVars }>();
@@ -318,13 +320,7 @@ customOrder.post('/submit', async (c) => {
 
   // Persist the brief so it shows up in /account.
   try {
-    await c.env.DB.prepare(
-      `CREATE TABLE IF NOT EXISTS custom_orders (
-        id TEXT PRIMARY KEY, user_id INTEGER, email TEXT NOT NULL,
-        status TEXT NOT NULL DEFAULT 'awaiting-review', brief_json TEXT NOT NULL,
-        created_at INTEGER NOT NULL DEFAULT (unixepoch())
-      )`
-    ).run().catch(() => undefined);
+    await ensureCustomOrdersTable(c.env.DB);
     const userId = c.get('user_id') ?? null;
     let linkedUserId: number | null = userId ?? null;
     if (!linkedUserId) {
@@ -350,7 +346,7 @@ customOrder.post('/submit', async (c) => {
   c.executionCtx.waitUntil(
     Promise.all([
       sendEmail(c.env, {
-        to: 'FromOurHandToYours.CT@gmail.com',
+        to: STUDIO_EMAIL,
         subject: `New custom order brief: ${firstName} ${lastName} (${ref})`,
         html: studioHtml,
         replyTo: email,
@@ -370,7 +366,7 @@ function errorMessage(code: string): string {
   switch (code) {
     case 'missing_fields': return 'Please fill in your first name and email.';
     case 'invalid_email': return 'Please enter a valid email address.';
-    case 'rate_limited': return 'Whoa, too many submissions. Please try again in an hour or email us directly at FromOurHandToYours.CT@gmail.com.';
+    case 'rate_limited': return 'Whoa, too many submissions. Please try again in an hour or email us directly at ' + STUDIO_EMAIL + '.';
     case 'bot_check': return 'We could not confirm this came from a person. Please complete the security check on the last step, then submit again.';
     default: return 'Something went wrong. Please try again.';
   }

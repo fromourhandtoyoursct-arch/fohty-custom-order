@@ -1,0 +1,42 @@
+/**
+ * The custom_orders table (migrations/0002_custom_orders.sql), created on
+ * first use too, so a database the migration has not reached still works.
+ */
+export async function ensureCustomOrdersTable(db: D1Database): Promise<void> {
+  await db.prepare(
+    `CREATE TABLE IF NOT EXISTS custom_orders (
+      id TEXT PRIMARY KEY, user_id INTEGER, email TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'awaiting-review', brief_json TEXT NOT NULL,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch())
+    )`
+  ).run().catch(() => undefined);
+}
+
+const FINGERS = [['thumb', 'Thumb'], ['index', 'Index'], ['middle', 'Middle'], ['ring', 'Ring'], ['pinky', 'Pinky']] as const;
+
+/** Reads a saved brief; a field that is missing, of the wrong type or unreadable comes back blank. */
+export function readBrief(json: string) {
+  let raw: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(json);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) raw = parsed as Record<string, unknown>;
+  } catch { /* an unreadable brief lists with its blank fields */ }
+  const text = (v: unknown) => (typeof v === 'string' ? v : '');
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  const fingers = raw.fingers && typeof raw.fingers === 'object' ? (raw.fingers as Record<string, unknown>) : {};
+  return {
+    name: [text(raw.firstName), text(raw.lastName)].filter(Boolean).join(' '),
+    email: text(raw.email),
+    phone: text(raw.phone),
+    shape: text(raw.shape),
+    length: text(raw.length),
+    quantity: text(raw.quantity),
+    deadline: text(raw.deadline),
+    styles: list(raw.styles).join(', '),
+    finishes: list(raw.finishes).join(', '),
+    uniformity: text(raw.uniformity),
+    fingers: FINGERS.map(([key, label]) => [label, text(fingers[key])] as const),
+    dreamDesign: text(raw.dreamDesign),
+    photos: list(raw.photoNames).join(', '),
+  };
+}

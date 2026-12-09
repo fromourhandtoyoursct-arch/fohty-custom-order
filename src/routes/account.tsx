@@ -5,6 +5,7 @@ import { Layout } from '../views/layout';
 import { csrfToken } from '../lib/csrf';
 import { squareFetch } from '../lib/square';
 import { formatMoneyCents } from '../lib/money';
+import { ensureCustomOrdersTable } from '../lib/custom-orders';
 import { requireAuth } from '../middleware/auth';
 import { pauseSubscription, resumeSubscription, cancelSubscription, retrieveSubscription } from '../lib/subscriptions';
 import type { Env, HonoVars } from '../types';
@@ -511,13 +512,7 @@ account.get('/custom-orders', async (c) => {
   const userId = c.get('user_id')!;
   const user = await c.env.DB.prepare(`SELECT email FROM users WHERE id = ?`).bind(userId).first<{ email: string }>();
   if (!user) return c.redirect('/logout', 303);
-  await c.env.DB.prepare(
-    `CREATE TABLE IF NOT EXISTS custom_orders (
-      id TEXT PRIMARY KEY, user_id INTEGER, email TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'awaiting-review', brief_json TEXT NOT NULL,
-      created_at INTEGER NOT NULL DEFAULT (unixepoch())
-    )`
-  ).run().catch(() => undefined);
+  await ensureCustomOrdersTable(c.env.DB);
   const rows = await c.env.DB.prepare(
     `SELECT id, status, brief_json, created_at FROM custom_orders
        WHERE user_id = ? OR email = ?

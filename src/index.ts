@@ -24,6 +24,7 @@ import unsubscribe from './routes/unsubscribe';
 import webhooks from './routes/webhooks-square';
 import health from './routes/health';
 import sitemap from './routes/sitemap';
+import admin from './routes/admin';
 import type { Env, HonoVars } from './types';
 
 const app = new Hono<{ Bindings: Env; Variables: HonoVars }>();
@@ -45,6 +46,7 @@ app.route('/gift-cards', giftcards);
 app.route('/custom-order', customOrder);
 app.route('/style-quiz', styleQuiz);
 app.route('/unsubscribe', unsubscribe);
+app.route('/admin', admin);
 app.route('/', auth);
 app.route('/', webhooks);
 app.route('/', sitemap);

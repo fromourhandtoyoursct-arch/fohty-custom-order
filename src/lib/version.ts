@@ -12,11 +12,16 @@ export function versionLabel(meta: WorkerVersionMetadata | undefined): string | 
   const shortId = meta.id.slice(0, 8);
   const when = new Date(meta.timestamp);
   if (!meta.timestamp || Number.isNaN(when.getTime())) return shortId;
+  return `${shortId} · ${formatEastern(when)}`;
+}
+
+/** A date and time in Eastern time, for example "Nov 26, 2026 1:05 PM EST". */
+export function formatEastern(when: Date): string {
   const date = new Intl.DateTimeFormat('en-US', {
     timeZone: TIME_ZONE, month: 'short', day: 'numeric', year: 'numeric',
   }).format(when);
   const time = new Intl.DateTimeFormat('en-US', {
     timeZone: TIME_ZONE, hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
   }).format(when);
-  return `${shortId} · ${date} ${time}`;
+  return `${date} ${time}`;
 }
