@@ -9,10 +9,14 @@ import { sha256Hex } from '../lib/crypto';
 import { formatMoneyCents } from '../lib/money';
 import { sendEmail } from '../lib/email';
 import { consume } from '../lib/rate-limit';
+import { turnstileWidget, verifyTurnstile } from '../lib/turnstile';
 import { requireAuth } from '../middleware/auth';
 import type { Env, HonoVars } from '../types';
 
 const subs = new Hono<{ Bindings: Env; Variables: HonoVars }>();
+
+/** Shown when the contact form's Turnstile check fails (server banner and client guard). */
+const CONTACT_BOT_CHECK = 'We could not confirm this came from a person. Please complete the security check, then send again.';
 
 function step(n: string, title: string, desc: string) {
   return html`<div class="subs-step">
@@ -206,6 +210,8 @@ subs.get('/', async (c) => {
                   <span class="subs-contact-label">Message</span>
                   <textarea name="message" required rows="5" maxlength="3000"></textarea>
                 </label>
+                ${turnstileWidget(c.env.TURNSTILE_SITE_KEY)}
+                <p class="subs-contact-banner subs-contact-banner-err" data-turnstile-error hidden>${CONTACT_BOT_CHECK}</p>
                 <button type="submit" class="subs-contact-submit">Send Message</button>
               </form>
             </div>
@@ -354,6 +360,10 @@ subs.post('/contact', async (c) => {
   }
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
     return c.redirect('/subscriptions?contact=invalid_email#contact', 303);
+  }
+  // Bot check before anything is emailed.
+  if (!(await verifyTurnstile(c.env, String(form['cf-turnstile-response'] ?? ''), ip))) {
+    return c.redirect('/subscriptions?contact=bot_check#contact', 303);
   }
 
   const studioHtml = `<!DOCTYPE html><html><body style="font-family:Helvetica,Arial,sans-serif;color:#2c4a38;background:#F5F0E8;padding:40px;">
@@ -573,6 +583,9 @@ function contactBannerFor(state: string) {
   }
   if (state === 'rate_limited') {
     return html`<div class="subs-contact-banner subs-contact-banner-err">You've sent a lot of messages recently. Please try again in an hour or email us directly.</div>`;
+  }
+  if (state === 'bot_check') {
+    return html`<div class="subs-contact-banner subs-contact-banner-err">${CONTACT_BOT_CHECK}</div>`;
   }
   return '';
 }

@@ -4,6 +4,7 @@ import { Layout } from '../views/layout';
 import { csrfToken } from '../lib/csrf';
 import { consume } from '../lib/rate-limit';
 import { sendEmail } from '../lib/email';
+import { turnstileWidget, verifyTurnstile } from '../lib/turnstile';
 import type { Env, HonoVars } from '../types';
 
 const customOrder = new Hono<{ Bindings: Env; Variables: HonoVars }>();
@@ -47,7 +48,7 @@ customOrder.get('/', (c) => {
             </div>
           </div>
 
-          <div class="wrap co-form-wrap">
+          <div class="wrap co-form-wrap" id="co-form">
             <h2 class="co-form-head">Design Your Custom Set</h2>
             <p class="co-form-sub">Tell us what you're dreaming up. We'll be in touch within 1 to 2 business days.</p>
 
@@ -209,6 +210,8 @@ customOrder.get('/', (c) => {
                     <div class="co-photo-tags" data-co-photo-tags></div>
                   </div>
                 </div>
+                ${turnstileWidget(c.env.TURNSTILE_SITE_KEY)}
+                <p class="co-inline-error" data-turnstile-error hidden>${errorMessage('bot_check')}</p>
               </section>
 
               <div class="co-nav">
@@ -305,6 +308,11 @@ customOrder.post('/submit', async (c) => {
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
     return c.redirect('/custom-order?error=invalid_email', 303);
   }
+  // Bot check before anything is saved or emailed; #co-form lands on the inline alert.
+  // Read whole: a token can be up to 2048 characters, past get()'s 2000 cut.
+  if (!(await verifyTurnstile(c.env, String(form['cf-turnstile-response'] ?? ''), ip))) {
+    return c.redirect('/custom-order?error=bot_check#co-form', 303);
+  }
 
   const ref = 'FOTHY-CO-' + Math.random().toString(36).toUpperCase().slice(-6);
 
@@ -343,13 +351,13 @@ customOrder.post('/submit', async (c) => {
     Promise.all([
       sendEmail(c.env, {
         to: 'FromOurHandToYours.CT@gmail.com',
-        subject: `New custom order brief — ${firstName} ${lastName} (${ref})`,
+        subject: `New custom order brief: ${firstName} ${lastName} (${ref})`,
         html: studioHtml,
         replyTo: email,
       }),
       sendEmail(c.env, {
         to: email,
-        subject: `We received your custom order brief — ${ref}`,
+        subject: `We received your custom order brief (${ref})`,
         html: customerHtml,
       }),
     ]).catch((err) => console.warn('custom-order.email.failed', err instanceof Error ? err.message : String(err)))
@@ -362,7 +370,8 @@ function errorMessage(code: string): string {
   switch (code) {
     case 'missing_fields': return 'Please fill in your first name and email.';
     case 'invalid_email': return 'Please enter a valid email address.';
-    case 'rate_limited': return 'Whoa — too many submissions. Please try again in an hour or email us directly at FromOurHandToYours.CT@gmail.com.';
+    case 'rate_limited': return 'Whoa, too many submissions. Please try again in an hour or email us directly at FromOurHandToYours.CT@gmail.com.';
+    case 'bot_check': return 'We could not confirm this came from a person. Please complete the security check on the last step, then submit again.';
     default: return 'Something went wrong. Please try again.';
   }
 }

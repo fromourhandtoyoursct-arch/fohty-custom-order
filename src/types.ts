@@ -29,12 +29,16 @@ export interface Env {
   WEBHOOK_NOTIFICATION_URL: string;
   EMAIL_FROM: string;
   EMAIL_FROM_NAME: string;
+  /** Cloudflare Turnstile widget site key; unset hides the widget. */
+  TURNSTILE_SITE_KEY?: string;
 
   // Secrets (set via `wrangler secret put`)
   SQUARE_ACCESS_TOKEN: string;
   SQUARE_WEBHOOK_SIGNATURE_KEY?: string;
   RESEND_API_KEY?: string;
   SESSION_HMAC_KEY?: string;
+  /** Cloudflare Turnstile secret; unset skips the Siteverify check. */
+  TURNSTILE_SECRET?: string;
 }
 
 /** Square Catalog ITEM (subset we care about). */
