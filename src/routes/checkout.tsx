@@ -3,7 +3,7 @@ import { html } from 'hono/html';
 import { getCookie } from 'hono/cookie';
 import { Layout } from '../views/layout';
 import { ensureCartCookie, hydrateCartForCheckout, hydrateCartForDisplay, loadCart } from '../lib/cart';
-import { createCheckoutLink, CheckoutError } from '../lib/checkout';
+import { createCheckoutLink, CheckoutError, SHIPPING_STANDARD_CENTS } from '../lib/checkout';
 import { captureCartEmail } from '../lib/abandoned-cart';
 import { csrfToken } from '../lib/csrf';
 import { formatMoneyCents } from '../lib/money';
@@ -11,11 +11,6 @@ import type { Env, HonoVars } from '../types';
 
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 
-const SHIPPING_STANDARD_CENTS = 599;
-const SHIPPING_RUSH_CENTS = 1499;
-function shippingCentsFor(method: string): number {
-  return method === 'rush' ? SHIPPING_RUSH_CENTS : SHIPPING_STANDARD_CENTS;
-}
 function shippingLabelFor(method: string): string {
   return method === 'rush' ? 'Rush Shipping' : 'Standard Shipping';
 }

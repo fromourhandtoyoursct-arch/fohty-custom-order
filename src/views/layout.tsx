@@ -111,7 +111,7 @@ export function Layout({ c, title, description, canonical, children }: LayoutPro
     </div>
     <div class="drawer-foot" data-drawer-foot hidden>
       <div class="drawer-row"><span>Subtotal</span><span data-drawer-subtotal>—</span></div>
-      <p class="drawer-hint" data-drawer-ship-hint hidden></p>
+      <div class="drawer-row"><span>Standard shipping</span><span data-drawer-shipping>—</span></div>
       <p class="drawer-warning" data-drawer-warning hidden>Please remove unavailable items before checking out.</p>
       <div class="drawer-actions">
         <a class="btn btn-secondary btn-sm btn-block" href="/cart">View bag</a>

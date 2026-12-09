@@ -20,6 +20,13 @@ import { squareFetch, SquareApiError } from './square';
 import { ensureUserHasSquareCustomer } from './customers';
 import type { Cart, Env, HydratedCart } from '../types';
 
+/** What checkout charges for shipping; the bag page and drawer show the standard amount. No free-shipping threshold. */
+export const SHIPPING_STANDARD_CENTS = 599;
+export const SHIPPING_RUSH_CENTS = 1499;
+export function shippingCentsFor(method: string): number {
+  return method === 'rush' ? SHIPPING_RUSH_CENTS : SHIPPING_STANDARD_CENTS;
+}
+
 export interface CreatePaymentLinkResponse {
   payment_link?: {
     id: string;
@@ -118,7 +125,7 @@ export async function createCheckoutLink(
   }
 
   const shippingMethod = opts.shippingMethod === 'rush' ? 'rush' : 'standard';
-  const shippingCents = shippingMethod === 'rush' ? 1499 : 599;
+  const shippingCents = shippingCentsFor(shippingMethod);
   const shippingLabel = shippingMethod === 'rush' ? 'Rush Shipping' : 'Standard Shipping';
 
   const idempotencyKey = await buildIdempotencyKey(cart, hydrated, shippingMethod);

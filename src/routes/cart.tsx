@@ -7,6 +7,7 @@ import { addToCart, ensureCartCookie, hydrateCartForDisplay, loadCart, removeCar
 import { captureCartEmail, consumeRecoveryToken, consumeUnsubscribeToken } from '../lib/abandoned-cart';
 import { consume, RL_CART_EMAIL_IP, RL_CART_EMAIL_TARGET } from '../lib/rate-limit';
 import { formatMoneyCents } from '../lib/money';
+import { SHIPPING_STANDARD_CENTS } from '../lib/checkout';
 import type { Env, HonoVars } from '../types';
 
 const cart = new Hono<{ Bindings: Env; Variables: HonoVars }>();
@@ -20,7 +21,7 @@ cart.get('/', async (c) => {
 
   const signedIn = !!c.get('user_id');
   const itemCount = hydrated.lines.reduce((n, l) => n + l.qty, 0);
-  const shippingCents = hydrated.subtotal_cents >= 6000 || hydrated.subtotal_cents === 0 ? 0 : 600;
+  const shippingCents = SHIPPING_STANDARD_CENTS;
   const totalCents = hydrated.subtotal_cents + shippingCents;
 
   if (hydrated.lines.length === 0) {
@@ -92,11 +93,8 @@ cart.get('/', async (c) => {
               <aside class="cart-side">
                 <h3 class="cart-side-head">Summary</h3>
                 <div class="cart-side-row"><span>Subtotal</span><span>${formatMoneyCents(hydrated.subtotal_cents)}</span></div>
-                <div class="cart-side-row cart-side-row-muted"><span>Shipping</span><span>${shippingCents === 0 && hydrated.subtotal_cents > 0 ? 'Free' : shippingCents === 0 ? '—' : formatMoneyCents(shippingCents)}</span></div>
+                <div class="cart-side-row cart-side-row-muted"><span>Standard shipping</span><span>${formatMoneyCents(shippingCents)}</span></div>
                 <div class="cart-side-row cart-side-row-muted"><span>Tax</span><span>Calculated at checkout</span></div>
-                ${hydrated.subtotal_cents > 0 && hydrated.subtotal_cents < 6000
-                  ? html`<p class="cart-side-hint">Add ${formatMoneyCents(6000 - hydrated.subtotal_cents)} for free shipping.</p>`
-                  : ''}
                 <div class="cart-side-total"><span>Total</span><span>${formatMoneyCents(totalCents)}</span></div>
                 ${hydrated.any_unavailable
                   ? html`<p class="cart-side-warning">Please remove unavailable items before checking out.</p>`
@@ -231,6 +229,7 @@ function summarize(h: { lines: Array<{ variation_id: string; item_name: string; 
     item_count: count,
     subtotal_cents: h.subtotal_cents,
     subtotal_label: formatMoneyCents(h.subtotal_cents),
+    shipping_label: formatMoneyCents(SHIPPING_STANDARD_CENTS),
     any_unavailable: h.any_unavailable,
     lines: h.lines.map((l) => ({
       variation_id: l.variation_id,

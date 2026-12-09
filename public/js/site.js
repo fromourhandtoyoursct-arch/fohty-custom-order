@@ -34,7 +34,7 @@
   const drawerFoot = $('[data-drawer-foot]');
   const drawerEmpty = $('[data-drawer-empty]');
   const drawerSubtotal = $('[data-drawer-subtotal]');
-  const drawerShipHint = $('[data-drawer-ship-hint]');
+  const drawerShipping = $('[data-drawer-shipping]');
   const drawerWarning = $('[data-drawer-warning]');
   const drawerCheckoutBtn = $('[data-drawer-checkout]');
   const cartCountEls = $$('[data-cart-count]');
@@ -100,13 +100,7 @@
     }).join('');
     drawerBody.innerHTML = linesHtml;
     drawerSubtotal.textContent = state.subtotal_label || '';
-    if (state.subtotal_cents > 0 && state.subtotal_cents < 6000) {
-      const remaining = (6000 - state.subtotal_cents) / 100;
-      drawerShipHint.textContent = `Add $${remaining.toFixed(2)} for free shipping.`;
-      drawerShipHint.hidden = false;
-    } else {
-      drawerShipHint.hidden = true;
-    }
+    if (drawerShipping) drawerShipping.textContent = state.shipping_label || '';
     drawerWarning.hidden = !state.any_unavailable;
     if (drawerCheckoutBtn) {
       drawerCheckoutBtn.disabled = !!state.any_unavailable;
