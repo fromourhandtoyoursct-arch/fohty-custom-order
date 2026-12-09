@@ -25,3 +25,10 @@ export function formatEastern(when: Date): string {
   }).format(when);
   return `${date} ${time}`;
 }
+
+/** The calendar date in Eastern time as YYYY-MM-DD, for example "2026-12-09". */
+export function easternDate(when: Date): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(when);
+}

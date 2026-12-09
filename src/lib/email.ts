@@ -84,7 +84,7 @@ export function magicLinkEmail(env: Env, magicUrl: string): { subject: string; h
   return { subject, html, text };
 }
 
-function escapeHtml(s: string): string {
+export function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 function escapeAttr(s: string): string {

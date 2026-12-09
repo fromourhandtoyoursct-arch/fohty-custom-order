@@ -37,6 +37,7 @@
     "HIDDEN_ITEM_IDS": "SKNBHDXYDUFXDKJRQ2Q2PRBF"
   },
   "triggers": {
-    "crons": ["0 * * * *", "*/15 * * * *"]
+    // 13:00 UTC is 8am EST / 9am EDT: the same Eastern date all year, for dated gift emails.
+    "crons": ["0 * * * *", "*/15 * * * *", "0 13 * * *"]
   }
 }

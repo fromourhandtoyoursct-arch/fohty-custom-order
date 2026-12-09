@@ -11,7 +11,7 @@ Custom Cloudflare Workers storefront for From Our Hand To Yours LLC, integrated 
 - Square hosted Checkout for all payments (PCI scope: SAQ-A)
 - Square APIs: Catalog, Orders, Customers, Subscriptions, Gift Cards, Webhooks
 - Resend for transactional email
-- Cloudflare Cron Triggers for abandoned-cart sweep + catalog refresh
+- Cloudflare Cron Triggers for abandoned-cart sweep + catalog refresh + dated gift emails (daily)
 
 ## Local development
 

@@ -358,8 +358,8 @@ subs.post('/gift', async (c) => {
 
   // Build the Square payment link. We use ad-hoc line items rather than catalog SKUs
   // so the studio doesn't need to maintain "Gift a Set" / "Gift a Subscription" SKUs.
-  // Metadata travels with the order to the webhook so the recipient email is fired
-  // after payment clears.
+  // Metadata travels with the order to the webhook, which sends the recipient email
+  // once payment clears, or on the chosen date through the daily cron (src/lib/gift-delivery.ts).
   const idem = (await sha256Hex(`gift|${kind}|${sender}|${recipientEmail}|${deliverOn}|${Date.now()}`)).slice(0, 40);
   let paymentLinkUrl = '';
   try {
@@ -405,8 +405,8 @@ subs.post('/gift', async (c) => {
     return c.redirect('/subscriptions?gift=checkout_failed#gift', 303);
   }
 
-  // Notify the studio of the pending gift purchase (audit trail; the payment webhook
-  // will fire the recipient email once Square confirms payment).
+  // Notify the studio of the pending gift purchase (audit trail; once Square confirms
+  // payment the webhook sends the recipient email, or stores it for its chosen date).
   const studioHtml = `<!DOCTYPE html><html><body style="font-family:Helvetica,Arial,sans-serif;color:#2c4a38;background:#F5F0E8;padding:40px;">
     <table style="max-width:560px;margin:0 auto;background:#fefdfb;border-radius:12px;padding:32px;border:1px solid #b8d4c4;">
       <tr><td>

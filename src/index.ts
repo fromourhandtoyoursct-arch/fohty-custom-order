@@ -6,6 +6,7 @@ import { csrf } from './lib/csrf';
 import { authLoader } from './middleware/auth';
 import { sweepAbandonedCarts } from './lib/abandoned-cart';
 import { refreshCatalog } from './lib/catalog';
+import { sendDueGifts } from './lib/gift-delivery';
 import home from './routes/home';
 import about from './routes/about';
 import customOrder from './routes/custom-order';
@@ -92,8 +93,10 @@ app.onError((err, c) => {
 export default {
   fetch: app.fetch,
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    // wrangler.jsonc declares two cron expressions; cron name is in event.cron.
-    if (event.cron === '0 * * * *') {
+    // wrangler.jsonc declares three cron expressions; cron name is in event.cron.
+    if (event.cron === '0 13 * * *') {
+      ctx.waitUntil(sendDueGifts(env, new Date(event.scheduledTime)).then((res) => console.log('cron.gift-delivery', res)).catch((err) => console.error('cron.gift-delivery.failed', err instanceof Error ? err.message : String(err))));
+    } else if (event.cron === '0 * * * *') {
       ctx.waitUntil(sweepAbandonedCarts(env).then((res) => console.log('cron.abandoned-cart', res)).catch((err) => console.error('cron.abandoned-cart.failed', err instanceof Error ? err.message : String(err))));
     } else if (event.cron === '*/15 * * * *') {
       ctx.waitUntil(refreshCatalog(env).then(() => console.log('cron.catalog.refresh.ok')).catch((err) => console.warn('cron.catalog.refresh.failed', err instanceof Error ? err.message : String(err))));
