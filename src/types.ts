@@ -33,6 +33,8 @@ export interface Env {
   EMAIL_FROM_NAME: string;
   /** Cloudflare Turnstile widget site key; unset hides the widget. */
   TURNSTILE_SITE_KEY?: string;
+  /** Comma-separated Square item IDs the website never shows or sells; unset hides none. */
+  HIDDEN_ITEM_IDS?: string;
 
   // Secrets (set via `wrangler secret put`)
   SQUARE_ACCESS_TOKEN: string;

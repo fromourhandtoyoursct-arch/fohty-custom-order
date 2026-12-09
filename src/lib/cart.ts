@@ -13,7 +13,7 @@
 import type { Context } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { randomToken } from './crypto';
-import { getCatalog, getItemById, primaryImageUrl } from './catalog';
+import { getCatalog, getItemById, hiddenItemIds, primaryImageUrl } from './catalog';
 import { retrieveCatalogObject } from './square';
 import type { Cart, CartItem, Env, HonoVars, HydratedCart, HydratedCartLine } from '../types';
 
@@ -287,7 +287,7 @@ export async function hydrateCartForCheckout(env: Env, cart: Cart): Promise<Hydr
         }
         // Defend against direct-link purchasing of hidden/UNAVAILABLE items.
         const vis = (parentItem.item_data?.ecom_visibility ?? 'VISIBLE').toUpperCase();
-        if (vis !== 'VISIBLE') {
+        if (vis !== 'VISIBLE' || hiddenItemIds(env).has(parentItem.id)) {
           lines.push(unavailableLine(it, 'Item not available for sale'));
           anyUnavailable = true;
           return;

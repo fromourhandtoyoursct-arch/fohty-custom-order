@@ -205,7 +205,7 @@ Background: #3d6b4f
 ## PRICING
 
 ### Products
-- Individual sets: $35-$50 (pulled from Square catalog)
+- Individual sets: each set's price comes from the Square catalog (no fixed range)
 
 ### Subscriptions
 | | Classic (3-mo) | Classic (6-mo) | Luxe (3-mo) | Luxe (6-mo) |

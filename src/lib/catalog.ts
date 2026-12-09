@@ -79,7 +79,23 @@ export interface GetCatalogOpts {
   waitUntil?: (p: Promise<unknown>) => void;
 }
 
+/** The Square item IDs on the HIDDEN_ITEM_IDS var (comma-separated); empty when unset. */
+export function hiddenItemIds(env: Pick<Env, 'HIDDEN_ITEM_IDS'>): Set<string> {
+  return new Set((env.HIDDEN_ITEM_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean));
+}
+
+/**
+ * The catalog the site shows: every page reads it here, so items on HIDDEN_ITEM_IDS
+ * are left out at read time, cached snapshots included.
+ */
 export async function getCatalog(env: Env, opts: GetCatalogOpts = {}): Promise<CatalogSnapshot> {
+  const snap = await readCatalog(env, opts);
+  const hidden = hiddenItemIds(env);
+  if (hidden.size === 0) return snap;
+  return { ...snap, items: snap.items.filter((i) => !hidden.has(i.id)) };
+}
+
+async function readCatalog(env: Env, opts: GetCatalogOpts): Promise<CatalogSnapshot> {
   if (!opts.forceRefresh) {
     const cached = await readCache(env);
     if (cached) {

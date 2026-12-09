@@ -32,7 +32,9 @@
     "SITE_ORIGIN": "https://fromourhandtoyours.com",
     "WEBHOOK_NOTIFICATION_URL": "https://fromourhandtoyours.com/api/webhooks/square",
     "EMAIL_FROM": "noreply@fromourhandtoyours.com",
-    "EMAIL_FROM_NAME": "From Our Hand To Yours"
+    "EMAIL_FROM_NAME": "From Our Hand To Yours",
+    // Square items the website never shows or sells (in-person only); comma-separated.
+    "HIDDEN_ITEM_IDS": "SKNBHDXYDUFXDKJRQ2Q2PRBF"
   },
   "triggers": {
     "crons": ["0 * * * *", "*/15 * * * *"]

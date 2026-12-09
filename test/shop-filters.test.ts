@@ -1,6 +1,7 @@
 // The shop as /catalog and /product/:id render it over one cached Square catalog
 // snapshot: a one-photo product's full-size photo, the Shape and Length filters and
-// the hidden MSC category label and page (issues #6, #0). The routes are bundled once with
+// the hidden MSC category label and page (issues #6, #0), and the Square items on the
+// HIDDEN_ITEM_IDS list (issue #10). The routes are bundled once with
 // esbuild (installed with wrangler) and driven with app.request().
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,6 +12,8 @@ type App = { request: (path: string, init: RequestInit, env: object, ctx: object
 let catalog: App;
 let product: App;
 let sitemap: App;
+let home: App;
+let search: App;
 
 const variation = (id: string) => ({ id: `${id}-v`, itemId: id, name: 'Set', priceCents: 3500, currency: 'USD', ordinal: 0 });
 const item = (id: string, name: string, imageIds: string[], categoryIds: string[], descriptionPlaintext?: string) => ({
@@ -30,6 +33,8 @@ const SNAPSHOT = {
     item('PINK', 'Pink Coffin Holiday Set', ['I2', 'I3'], ['SUMMER'], 'Long-lasting gel finish, all year round.'),
     // Length and both shapes come only from its Square categories.
     item('GOLD', 'Gold Sparkle', ['I4'], ['LONG', 'SUMMER', 'STILETTO', 'HOLIDAY']),
+    // An in-person-only Square item that Square still marks ecom VISIBLE (issue #10).
+    item('CONSULT', 'Heather -Booth Merch Consult', ['I4'], ['SUMMER']),
   ],
   categories: [
     category('MSC', 'MSC Inventory'), category('SUMMER', 'Summer'), category('LONG', 'Long'),
@@ -40,7 +45,9 @@ const SNAPSHOT = {
 
 before(async () => {
   const out = await build({
-    entryPoints: ['src/routes/catalog.tsx', 'src/routes/product.tsx', 'src/routes/sitemap.ts'],
+    entryPoints: [
+      'src/routes/catalog.tsx', 'src/routes/product.tsx', 'src/routes/sitemap.ts', 'src/routes/home.tsx', 'src/routes/search.tsx',
+    ],
     bundle: true, format: 'esm', platform: 'node', write: false, outdir: 'out', logLevel: 'silent',
   });
   const load = async (name: string) => {
@@ -51,13 +58,15 @@ before(async () => {
   catalog = await load('catalog');
   product = await load('product');
   sitemap = await load('sitemap');
+  home = await load('home');
+  search = await load('search');
 });
 
-async function request(app: App, path: string): Promise<Response> {
+async function request(app: App, path: string, vars: object = {}): Promise<Response> {
   // A fresh fetchedAt keeps getCatalog on the cached snapshot (no Square call).
   const snap = { ...SNAPSHOT, fetchedAt: Date.now() };
   const kv = { get: async (key: string) => (key === 'catalog:current' ? snap : null), put: async () => undefined, delete: async () => undefined };
-  const env = { CACHE: kv, SESSIONS: kv, SITE_ORIGIN: 'https://example.test', SQUARE_LOCATION_ID: 'L1' };
+  const env = { CACHE: kv, SESSIONS: kv, SITE_ORIGIN: 'https://example.test', SQUARE_LOCATION_ID: 'L1', ...vars };
   return app.request(path, {}, env, { waitUntil: () => undefined, passThroughOnException() {} });
 }
 
@@ -126,4 +135,25 @@ test('the Length filter uses the Square category; a set with no length shows onl
   assert.deepEqual(await listed('/?length=Long'), ['Gold Sparkle']);
   assert.deepEqual(await listed('/?length=Short'), []);
   assert.deepEqual(await listed('/'), ['Blue Denim w Cherries', 'Pink Coffin Holiday Set', 'Gold Sparkle']);
+});
+
+// Bug (issue #10): the site showed every ecom-VISIBLE Square item, so the in-person
+// "Heather -Booth Merch Consult" was sold online as a nail set. The list has two ids and
+// spaces, as a hand-typed wrangler var can; the unset list must hide nothing.
+test('items on HIDDEN_ITEM_IDS are left out of the shop, homepage and search, and their page is not found', async () => {
+  const hidden = { HIDDEN_ITEM_IDS: ' NOPE , CONSULT ' };
+  const get = async (app: App, path: string, vars: object) => {
+    const res = await request(app, path, vars);
+    return { status: res.status, html: await res.text() };
+  };
+  for (const [app, path] of [[catalog, '/'], [home, '/'], [search, '/?q=e']] as const) {
+    const on = await get(app, path, hidden);
+    assert.equal(on.status, 200, `GET ${path} hidden`);
+    assert.doesNotMatch(on.html, /Merch Consult/, `GET ${path} hidden`);
+    assert.match(on.html, /Gold Sparkle/, `GET ${path} hidden`);
+    assert.match((await get(app, path, {})).html, /Merch Consult/, `GET ${path} unset`);
+  }
+  assert.equal((await get(product, '/CONSULT', hidden)).status, 404, 'GET /product/CONSULT hidden');
+  assert.equal((await get(product, '/GOLD', hidden)).status, 200, 'GET /product/GOLD hidden');
+  assert.equal((await get(product, '/CONSULT', {})).status, 200, 'GET /product/CONSULT unset');
 });
