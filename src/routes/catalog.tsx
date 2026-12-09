@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { html } from 'hono/html';
 import { Layout } from '../views/layout';
 import { ProductCard } from '../views/components/product-card';
-import { SHOP_LENGTHS, SHOP_SHAPES, getCatalog, getCategoryById, itemLengths, itemShapes, itemsInCategory } from '../lib/catalog';
+import { SHOP_LENGTHS, SHOP_SHAPES, getCatalog, getCategoryById, isHiddenCategory, itemLengths, itemShapes, itemsInCategory } from '../lib/catalog';
 import type { Env, HonoVars } from '../types';
 
 const catalog = new Hono<{ Bindings: Env; Variables: HonoVars }>();
@@ -120,7 +120,8 @@ catalog.get('/search.json', async (c) => {
 catalog.get('/:categoryId', async (c) => {
   const snap = await getCatalog(c.env, { waitUntil: c.executionCtx.waitUntil.bind(c.executionCtx) });
   const cat = getCategoryById(snap, c.req.param('categoryId') ?? '');
-  if (!cat) {
+  // An MSC inventory category has no page: its name stays off the site.
+  if (!cat || isHiddenCategory(cat.name)) {
     c.status(404);
     return c.html(
       Layout({

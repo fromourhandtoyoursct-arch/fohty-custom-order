@@ -289,6 +289,11 @@ const DEFAULT_SHAPE = 'Almond';
 /** Market Street Creatives inventory categories: never named on the site. */
 const HIDDEN_CATEGORY = /\bmsc\b|market\s*street/i;
 
+/** True for a Market Street Creatives inventory category, which the site never names or links. */
+export function isHiddenCategory(name: string): boolean {
+  return HIDDEN_CATEGORY.test(name);
+}
+
 /** The names of the item's Square categories, in Square's order (unknown ids skipped). */
 function categoryNames(snap: CatalogSnapshot, item: CatalogItem): string[] {
   return item.categoryIds
@@ -333,7 +338,7 @@ export function itemLengths(snap: CatalogSnapshot, item: CatalogItem): string[] 
 export function itemCategoryLabel(snap: CatalogSnapshot, item: CatalogItem): string | null {
   const names = categoryNames(snap, item);
   if (names.length === 0) return 'Press-On Set';
-  return names.find((n) => !HIDDEN_CATEGORY.test(n)) ?? null;
+  return names.find((n) => !isHiddenCategory(n)) ?? null;
 }
 
 export function startingPriceCents(item: CatalogItem): number {

@@ -1,6 +1,6 @@
 // The shop as /catalog and /product/:id render it over one cached Square catalog
 // snapshot: a one-photo product's full-size photo, the Shape and Length filters and
-// the hidden MSC category label (issue #6). The .tsx routes are bundled once with
+// the hidden MSC category label and page (issues #6, #0). The routes are bundled once with
 // esbuild (installed with wrangler) and driven with app.request().
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,6 +10,7 @@ import { build } from 'esbuild';
 type App = { request: (path: string, init: RequestInit, env: object, ctx: object) => Promise<Response> };
 let catalog: App;
 let product: App;
+let sitemap: App;
 
 const variation = (id: string) => ({ id: `${id}-v`, itemId: id, name: 'Set', priceCents: 3500, currency: 'USD', ordinal: 0 });
 const item = (id: string, name: string, imageIds: string[], categoryIds: string[], descriptionPlaintext?: string) => ({
@@ -39,7 +40,7 @@ const SNAPSHOT = {
 
 before(async () => {
   const out = await build({
-    entryPoints: ['src/routes/catalog.tsx', 'src/routes/product.tsx'],
+    entryPoints: ['src/routes/catalog.tsx', 'src/routes/product.tsx', 'src/routes/sitemap.ts'],
     bundle: true, format: 'esm', platform: 'node', write: false, outdir: 'out', logLevel: 'silent',
   });
   const load = async (name: string) => {
@@ -49,14 +50,19 @@ before(async () => {
   };
   catalog = await load('catalog');
   product = await load('product');
+  sitemap = await load('sitemap');
 });
 
-async function page(app: App, path: string): Promise<string> {
+async function request(app: App, path: string): Promise<Response> {
   // A fresh fetchedAt keeps getCatalog on the cached snapshot (no Square call).
   const snap = { ...SNAPSHOT, fetchedAt: Date.now() };
   const kv = { get: async (key: string) => (key === 'catalog:current' ? snap : null), put: async () => undefined, delete: async () => undefined };
   const env = { CACHE: kv, SESSIONS: kv, SITE_ORIGIN: 'https://example.test', SQUARE_LOCATION_ID: 'L1' };
-  const res = await app.request(path, {}, env, { waitUntil: () => undefined, passThroughOnException() {} });
+  return app.request(path, {}, env, { waitUntil: () => undefined, passThroughOnException() {} });
+}
+
+async function page(app: App, path: string): Promise<string> {
+  const res = await request(app, path);
   assert.equal(res.status, 200, `GET ${path}`);
   return res.text();
 }
@@ -87,6 +93,18 @@ test('the product page shows no label for an MSC category and keeps other catego
   assert.doesNotMatch(blue, /MSC|Market Street/i, 'GET /BLUE');
   assert.doesNotMatch(blue, /pdp-category/, 'GET /BLUE');
   assert.match(await page(product, '/PINK'), /<p class="pdp-category">SUMMER<\/p>/, 'GET /PINK');
+});
+
+// Bug: /catalog/<MSC id> printed "MSC Inventory" as its title and heading, and the sitemap linked it.
+test('the MSC category page is not found and the sitemap does not link it; other categories keep their page', async () => {
+  const msc = await request(catalog, '/MSC');
+  assert.equal(msc.status, 404, 'GET /catalog/MSC');
+  // The name, not "MSC": the fixture's id is "MSC" and the 404 page's canonical link echoes the path.
+  assert.doesNotMatch(await msc.text(), /MSC Inventory/i, 'GET /catalog/MSC');
+  assert.match(await page(catalog, '/SUMMER'), /<h1 class="shop-head">Summer<\/h1>/, 'GET /catalog/SUMMER');
+  const xml = await page(sitemap, '/sitemap.xml');
+  assert.match(xml, /\/catalog\/SUMMER</, 'GET /sitemap.xml');
+  assert.doesNotMatch(xml, /\/catalog\/MSC</, 'GET /sitemap.xml');
 });
 
 // Bug: the filters matched the word in the name, so "Shape: Almond" sets were not under Almond.
