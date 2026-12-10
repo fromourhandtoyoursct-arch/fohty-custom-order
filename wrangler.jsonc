@@ -34,7 +34,10 @@
     "EMAIL_FROM": "noreply@fromourhandtoyours.com",
     "EMAIL_FROM_NAME": "From Our Hand To Yours",
     // Square items the website never shows or sells (in-person only); comma-separated.
-    "HIDDEN_ITEM_IDS": "SKNBHDXYDUFXDKJRQ2Q2PRBF"
+    "HIDDEN_ITEM_IDS": "SKNBHDXYDUFXDKJRQ2Q2PRBF",
+    // Cloudflare Turnstile widget "FOHTY order form": the public site key. The matching
+    // TURNSTILE_SECRET is a Worker secret; the form check is enforced only once it is set.
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAGpfvIb2LdCccRIC"
   },
   "triggers": {
     // 13:00 UTC is 8am EST / 9am EDT: the same Eastern date all year, for dated gift emails.
