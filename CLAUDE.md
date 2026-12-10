@@ -264,6 +264,10 @@ Background: #3d6b4f
 - Repository: GitHub (connected to Cloudflare for auto-deploy)
 - Workflow: `wrangler versions upload` → preview URL → approval → `wrangler versions deploy`
 - NEVER auto-promote. Always wait for approval.
+- Go-live, after approval and in this order:
+  1. `npm run check:migrations` (exits non-zero while the live D1 has migrations to apply)
+  2. If it lists pending migrations: `npm run migrate:remote`, then `npm run check:migrations` again until it exits zero
+  3. `wrangler versions deploy`
 - Domain: fromourhandtoyours.com (active in Cloudflare; .store deprecated)
 - Preview domain: fothy.fromourhandtoyours-ct.workers.dev
 
