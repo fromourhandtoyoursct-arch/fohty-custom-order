@@ -183,7 +183,7 @@ test('secrets unset: no Pushover call, emails still sent', async () => {
 
 // Catches: a quiz subscription brief reaching only the inbox, or the street address in the alert.
 test('subscription brief: one "Subscription brief" alert with name, plan and term', async () => {
-  await call('style-quiz', '/submit', post({ plan: 'luxe', commitment: '6', email: 'ana@example.test', phone: '5551234567', first: 'Ana', last: 'Lopez', street: '12 Elm St' }));
+  await call('style-quiz', '/submit', post({ type: 'design', design: 'bold', commitment: '6', email: 'ana@example.test', phone: '5551234567', first: 'Ana', last: 'Lopez', street: '12 Elm St' }));
   const a = oneAlert();
   assert.equal(a.title, 'Subscription brief');
   assert.equal(a.message, 'Ana sent a subscription brief. Luxe Plan, 6 months.');

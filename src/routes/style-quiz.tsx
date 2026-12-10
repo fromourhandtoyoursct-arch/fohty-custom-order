@@ -5,6 +5,7 @@ import { csrfToken } from '../lib/csrf';
 import { consume } from '../lib/rate-limit';
 import { sendEmail } from '../lib/email';
 import { alertFirstName, sendStudioAlert } from '../lib/alerts';
+import { STUDIO_EMAIL } from '../lib/admin';
 // catalog fetch removed — the redundant "inventory" pane was dropped from this page.
 import type { Env, HonoVars } from '../types';
 
@@ -27,10 +28,30 @@ const COLOR_OPTS = [
 const SHAPES = ['Round', 'Square', 'Squoval', 'Almond', 'Coffin', 'Stiletto', 'Not sure'];
 const LENGTHS = ['Short', 'Medium', 'Long', 'Extra Long', 'Not sure'];
 
+/**
+ * The plan tier from the quiz answers (CLAUDE.md): solid or simple = Classic,
+ * bold = Luxe. LUXE_WHEN is the one source of this rule: the server uses it for
+ * the order, and the page prints it (#sq-tier-rule) for public/js/style-quiz.js,
+ * which shows the price of the same tier.
+ */
+const LUXE_WHEN = { type: 'design', design: 'bold' };
+export function tierFor(type: string, design: string): 'classic' | 'luxe' {
+  return type === LUXE_WHEN.type && design === LUXE_WHEN.design ? 'luxe' : 'classic';
+}
+
+function errorMessage(code: string): string {
+  switch (code) {
+    case 'invalid_email': return 'Please enter a valid email address.';
+    case 'rate_limited': return 'Too many orders from this connection. Please try again in an hour or email us at ' + STUDIO_EMAIL + '.';
+    default: return 'Something went wrong. Please try again.';
+  }
+}
+
 styleQuiz.get('/', async (c) => {
-  const plan = String(c.req.query('plan') ?? '').toLowerCase();
-  const tier = plan === 'luxe' ? TIER_DATA.luxe : TIER_DATA.classic;
-  const tierKey = plan === 'luxe' ? 'luxe' : 'classic';
+  // The tier is set by the answers (tierFor), never by ?plan=. Classic prices are
+  // shown until the profile step, where the page script sets the tier.
+  const tier = TIER_DATA.classic;
+  const error = c.req.query('error');
 
   return c.html(
     Layout({
@@ -44,15 +65,15 @@ styleQuiz.get('/', async (c) => {
             <div class="sq-tier-banner">
               <span class="sq-tier-eyebrow">Made For You, Monthly</span>
               <span class="sq-tier-divider">·</span>
-              <span class="sq-tier-pill" data-sq-tier-label>${tier.label}</span>
-              <a class="sq-tier-link" href="/subscriptions">Change plan</a>
+              <span class="sq-tier-pill" data-sq-tier-label>Plan set by your answers</span>
             </div>
+
+            ${error ? html`<div class="alert alert-error">${errorMessage(error)}</div>` : ''}
 
             <div class="sq-progress"><div class="sq-progress-fill" data-sq-fill style="width: 0%;"></div></div>
 
             <form class="sq-form" method="post" action="/style-quiz/submit" data-sq-form>
               <input type="hidden" name="_csrf" value="${csrfToken(c)}">
-              <input type="hidden" name="plan" value="${tierKey}">
               <input type="hidden" name="mode" value="techpick" data-sq-mode>
               <input type="hidden" name="commitment" value="" data-sq-commit>
               <input type="hidden" name="shape" value="" data-sq-ans-shape>
@@ -163,7 +184,7 @@ styleQuiz.get('/', async (c) => {
                     <p class="sq-meaning-text" data-sq-profile-text></p>
                   </div>
                 </div>
-                ${commitBlock(tierKey, tier)}
+                ${commitBlock(tier)}
                 <div class="sq-nav">
                   <button type="button" class="sq-back" data-sq-go="back">← Back</button>
                   <button type="button" class="sq-next" data-sq-go="next" disabled>Add to Cart</button>
@@ -200,7 +221,7 @@ styleQuiz.get('/', async (c) => {
                     <div class="sq-sum-row"><span>Subscription</span><span data-sq-sum-sub>—</span></div>
                     <div class="sq-sum-row"><span>Shipping</span><span data-sq-sum-ship>$5.99</span></div>
                     <div class="sq-sum-row"><span>Tax</span><span class="sq-sum-it">Calculated at checkout</span></div>
-                    <div class="sq-sum-row sq-sum-total"><span>Subtotal (+ tax)</span><span data-sq-sum-total>—</span></div>
+                    <div class="sq-sum-row sq-sum-total"><span>Total before tax</span><span data-sq-sum-total>—</span></div>
                   </div>
                   <div class="sq-nav">
                     <button type="button" class="sq-back" data-sq-go="back">← Back</button>
@@ -238,6 +259,7 @@ styleQuiz.get('/', async (c) => {
                     <div class="sq-co-label">Payment</div>
                     <p style="color: var(--ink-2); font-size: 13px; margin-bottom: 10px;">You'll complete payment on our secure Square page. We never see your card number.</p>
                   </div>
+                  <p class="sq-fine">Nail Tech's Pick sets are final sale. Your style profile is creative direction, not a guarantee.</p>
                   <div class="sq-nav">
                     <button type="button" class="sq-back" data-sq-go="back">← Back</button>
                     <button type="submit" class="sq-next" data-sq-submit>Place Order →</button>
@@ -250,6 +272,7 @@ styleQuiz.get('/', async (c) => {
         </section>
 
         <script type="application/json" id="sq-tier-data">${raw(JSON.stringify(TIER_DATA))}</script>
+        <script type="application/json" id="sq-tier-rule">${raw(JSON.stringify(LUXE_WHEN))}</script>
         <script src="/js/style-quiz.js" defer></script>`,
     })
   );
@@ -295,7 +318,6 @@ styleQuiz.post('/submit', async (c) => {
   const form = await c.req.parseBody();
   const get = (k: string) => String(form[k] ?? '').trim().slice(0, 200);
 
-  const plan = get('plan') === 'luxe' ? 'Luxe' : 'Classic';
   const mode = get('mode'); // 'inventory' or 'techpick'
   const skuId = get('sku_id');
   const commitment = get('commitment');
@@ -304,6 +326,7 @@ styleQuiz.post('/submit', async (c) => {
   const type = get('type');
   const tone = get('tone');
   const design = get('design');
+  const plan = TIER_DATA[tierFor(type, design)].name;
   const scope = get('scope');
   const colors = get('colors');
   const shipping = get('shipping');
@@ -323,7 +346,7 @@ styleQuiz.post('/submit', async (c) => {
     if (user?.email) email = user.email;
   }
   if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-    return c.redirect(`/style-quiz?plan=${encodeURIComponent(plan.toLowerCase())}&error=invalid_email`, 303);
+    return c.redirect('/style-quiz?error=invalid_email', 303);
   }
 
   const studioHtml = `<!DOCTYPE html><html><body style="font-family:Helvetica,Arial,sans-serif;color:#2c4a38;background:#F5F0E8;padding:24px;">
@@ -385,20 +408,20 @@ styleQuiz.post('/submit', async (c) => {
   return c.redirect(`/style-quiz/thanks?plan=${encodeURIComponent(plan.toLowerCase())}`, 303);
 });
 
-function commitBlock(tierKey: string, tier: { name: string; label: string; p3: { perSet: number; total: number }; p6: { perSet: number; total: number } }) {
+function commitBlock(tier: { name: string; label: string; p3: { perSet: number; total: number }; p6: { perSet: number; total: number } }) {
   return html`<div class="sq-commit">
     <div class="sq-commit-label">Choose your commitment:</div>
     <div class="sq-commit-cards">
       <button type="button" class="sq-commit-card" data-sq-commit-pick="3">
         <div class="sq-commit-term">3 months</div>
-        <div class="sq-commit-price">$${tier.p3.perSet}<span>/set</span></div>
-        <div class="sq-commit-total">$${tier.p3.total} billed every 3 months</div>
+        <div class="sq-commit-price">$<span data-sq-per="p3">${tier.p3.perSet}</span><span>/set</span></div>
+        <div class="sq-commit-total">$<span data-sq-total="p3">${tier.p3.total}</span> billed every 3 months</div>
       </button>
       <button type="button" class="sq-commit-card" data-sq-commit-pick="6">
         <span class="sq-commit-best">Best value</span>
         <div class="sq-commit-term">6 months</div>
-        <div class="sq-commit-price">$${tier.p6.perSet}<span>/set</span></div>
-        <div class="sq-commit-total">$${tier.p6.total} billed every 6 months</div>
+        <div class="sq-commit-price">$<span data-sq-per="p6">${tier.p6.perSet}</span><span>/set</span></div>
+        <div class="sq-commit-total">$<span data-sq-total="p6">${tier.p6.total}</span> billed every 6 months</div>
       </button>
     </div>
   </div>`;

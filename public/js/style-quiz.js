@@ -2,12 +2,18 @@
   var state = { mode: 'techpick', commit: '', shape: '', length: '', type: '', tone: '', design: '', scope: '', colors: [] };
   var STEP = 'q1';
   var TIER = {};
+  var LUXE_WHEN = {};
   try {
     var tierEl = document.getElementById('sq-tier-data');
     if (tierEl) TIER = JSON.parse(tierEl.textContent);
-  } catch (e) { TIER = {}; }
-  var plan = (document.querySelector('input[name="plan"]') || {}).value || 'classic';
-  var tier = TIER[plan];
+    var ruleEl = document.getElementById('sq-tier-rule');
+    if (ruleEl) LUXE_WHEN = JSON.parse(ruleEl.textContent);
+  } catch (e) { TIER = {}; LUXE_WHEN = {}; }
+  // The tier from the answers, by the rule the server orders with (tierFor in
+  // src/routes/style-quiz.tsx): bold design is Luxe, the rest Classic.
+  function currentTier() {
+    return TIER[state.type === LUXE_WHEN.type && state.design === LUXE_WHEN.design ? 'luxe' : 'classic'];
+  }
 
   function setHidden(n, v) { var el = document.querySelector('[data-sq-' + n + ']'); if (el) el.value = v; }
   function setAns(n, v) { var el = document.querySelector('[data-sq-ans-' + n + ']'); if (el) el.value = v; }
@@ -156,6 +162,15 @@
     var swEl = document.querySelector('[data-sq-profile-swatches]');
     var textEl = document.querySelector('[data-sq-profile-text]');
     if (nameEl) nameEl.textContent = profileName();
+    var tier = currentTier();
+    var tierEl = document.querySelector('[data-sq-tier-label]');
+    if (tierEl) tierEl.textContent = tier.label;
+    ['p3', 'p6'].forEach(function (k) {
+      var per = document.querySelector('[data-sq-per="' + k + '"]');
+      var tot = document.querySelector('[data-sq-total="' + k + '"]');
+      if (per) per.textContent = tier[k].perSet;
+      if (tot) tot.textContent = tier[k].total;
+    });
     var tags = [];
     tags.push('Shape · ' + state.shape);
     tags.push('Length · ' + state.length);
@@ -193,6 +208,7 @@
     var shipEl = document.querySelector('[data-sq-sum-ship]');
     var totalEl = document.querySelector('[data-sq-sum-total]');
     var period = state.commit === '3' ? '3 months' : '6 months';
+    var tier = currentTier();
     var p = tier[state.commit === '6' ? 'p6' : 'p3'];
     var ship = document.querySelector('input[name="shipping"]').value === 'rush' ? 14.99 : 5.99;
     if (nameEl) nameEl.textContent = "Nail Tech's Pick — " + tier.name + ' (' + period + ')';
