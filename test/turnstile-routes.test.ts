@@ -225,3 +225,14 @@ test('subscriptions page: no Subscribe directly panel, quote wording on the cust
     squarePlans = false;
   }
 });
+
+// Catches: "Press-On Club" in the /subscriptions description, "Hands-on"/"Hands-off"
+// labels on the experience cards, and em dashes in the page the customer reads.
+test('subscriptions page: Made For You, Monthly wording, no hands labels, no em dash', async () => {
+  const body = await (await call(subs, '/', {}, {})).res.text();
+  const desc = body.match(/<meta name="description" content="([^"]*)"/)?.[1] ?? '';
+  assert.match(desc, /Made For You, Monthly/);
+  assert.doesNotMatch(body, /Press-On Club|Hands-on|Hands-off/);
+  assert.deepEqual([...body.matchAll(/subs-path-eyebrow">([^<]*)</g)].map((m) => m[1]), ['Your design', 'Our pick']);
+  assert.doesNotMatch(desc + body.slice(body.indexOf('<main>'), body.indexOf('</main>')), /—/, 'description or page body');
+});

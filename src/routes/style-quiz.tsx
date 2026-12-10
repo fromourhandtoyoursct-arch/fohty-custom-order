@@ -45,7 +45,7 @@ styleQuiz.get('/', async (c) => {
     Layout({
       c,
       title: 'Style Quiz',
-      description: 'Tell us your style — our nail tech will curate sets just for you.',
+      description: 'Tell us your style, and our nail tech will curate sets just for you.',
       children: html`
         <section class="sq-page">
           <div class="sq-wrap" data-sq-wrap>
@@ -134,7 +134,7 @@ styleQuiz.get('/', async (c) => {
 
               <!-- Q5 SCOPE (only design branch) -->
               <div class="sq-pane" data-sq-pane="q5" hidden>
-                <div class="sq-head"><h2 class="sq-q">Across all nails — or accent nails only?</h2></div>
+                <div class="sq-head"><h2 class="sq-q">Across all nails, or accent nails only?</h2></div>
                 <div class="sq-cards-col">
                   <button type="button" class="sq-card" data-sq-q="scope" data-sq-val="all"><div class="sq-card-body"><div class="sq-card-title">All nails</div><div class="sq-card-sub">Cohesive detail across every finger.</div></div><span class="sq-radio"></span></button>
                   <button type="button" class="sq-card" data-sq-q="scope" data-sq-val="accent"><div class="sq-card-body"><div class="sq-card-title">Accent nails</div><div class="sq-card-sub">Mostly solid, with a few statement nails.</div></div><span class="sq-radio"></span></button>
@@ -185,10 +185,10 @@ styleQuiz.get('/', async (c) => {
                   <h2 class="sq-cart-head">Your Cart</h2>
                   <div class="sq-cart-item">
                     <div class="sq-cart-body">
-                      <div class="sq-cart-name" data-sq-cart-name>—</div>
-                      <div class="sq-cart-specs" data-sq-cart-specs>—</div>
+                      <div class="sq-cart-name" data-sq-cart-name></div>
+                      <div class="sq-cart-specs" data-sq-cart-specs></div>
                     </div>
-                    <div class="sq-cart-price" data-sq-cart-price>—</div>
+                    <div class="sq-cart-price" data-sq-cart-price></div>
                   </div>
                   <hr class="sq-div">
                   <div class="sq-ship">
@@ -206,10 +206,10 @@ styleQuiz.get('/', async (c) => {
                   </div>
                   <hr class="sq-div">
                   <div class="sq-sum">
-                    <div class="sq-sum-row"><span>Subscription</span><span data-sq-sum-sub>—</span></div>
+                    <div class="sq-sum-row"><span>Subscription</span><span data-sq-sum-sub></span></div>
                     <div class="sq-sum-row"><span>Shipping</span><span data-sq-sum-ship>$5.99</span></div>
                     <div class="sq-sum-row"><span>Tax</span><span class="sq-sum-it">Calculated at checkout</span></div>
-                    <div class="sq-sum-row sq-sum-total"><span>Total before tax</span><span data-sq-sum-total>—</span></div>
+                    <div class="sq-sum-row sq-sum-total"><span>Total before tax</span><span data-sq-sum-total></span></div>
                   </div>
                   <div class="sq-nav">
                     <button type="button" class="sq-back" data-sq-go="back">← Back</button>

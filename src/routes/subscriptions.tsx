@@ -50,7 +50,7 @@ subs.get('/', async (c) => {
     Layout({
       c,
       title: 'Made For You, Monthly',
-      description: 'Join the Press-On Club and have hand-crafted nail sets delivered on a schedule.',
+      description: 'Made For You, Monthly: handcrafted nail sets delivered on a schedule.',
       children: html`
         <section class="subs-section">
           <div class="wrap">
@@ -67,7 +67,7 @@ subs.get('/', async (c) => {
         <section class="subs-section subs-pricing">
           <div class="wrap">
             <h1 class="subs-pricing-head">A new set in your mailbox, every month.</h1>
-            <p class="subs-pricing-sub">Choose your commitment length — the longer you commit, the more you save.</p>
+            <p class="subs-pricing-sub">Choose your commitment length. The longer you commit, the more you save.</p>
 
             <div class="subs-toggle" role="tablist" aria-label="Commitment length">
               <button type="button" class="subs-toggle-btn on" data-commit="3" role="tab" aria-selected="true">3 Months</button>
@@ -97,13 +97,13 @@ subs.get('/', async (c) => {
             <p class="subs-paths-sub">Two ways to get your unique set. Pick the path that fits you.</p>
             <div class="subs-paths-grid">
               <a class="subs-path-card" data-subs-path="hands-on" href="/custom-order">
-                <span class="subs-path-eyebrow">Hands-on</span>
+                <span class="subs-path-eyebrow">Your design</span>
                 <h3 class="subs-path-title">I Know What I Want</h3>
                 <p class="subs-path-desc">Tell us exactly what to make and request a quote. Pick your shape, length, palette, and design, and we'll reply with a price. No payment is taken until then.</p>
                 <span class="subs-path-link">Request a quote →</span>
               </a>
               <a class="subs-path-card" data-subs-path="hands-off" href="/style-quiz">
-                <span class="subs-path-eyebrow">Hands-off</span>
+                <span class="subs-path-eyebrow">Our pick</span>
                 <h3 class="subs-path-title">Nail Tech's Pick</h3>
                 <p class="subs-path-desc">Take the style quiz and our licensed nail tech curates a set just for you.</p>
                 <span class="subs-path-link">Take the quiz →</span>
@@ -135,7 +135,7 @@ subs.get('/', async (c) => {
               <p class="subs-info-lead">4 steps to a salon-worthy look, no appointment needed.</p>
               <div class="subs-apply">
                 ${applyStep('1', 'Start With Clean, Dry Nails', 'Wash your hands and dry thoroughly. Gently push back your cuticles, then lightly buff the surface of each natural nail to remove shine. Wipe each nail with the alcohol pad from your prep kit (included with every order) so the surface is clean, dry, and oil-free before you begin.')}
-                ${applyStep('2', 'Size & Place', "Hold each press-on against your natural nail before applying — the correct size covers your entire nail bed without overlapping the skin. Once you've matched all ten, apply a thin line of nail glue (or peel an adhesive tab and press it on) and place the press-on right at the cuticle line. Press firmly for at least 30 seconds.")}
+                ${applyStep('2', 'Size & Place', "Hold each press-on against your natural nail before applying. The correct size covers your entire nail bed without overlapping the skin. Once you've matched all ten, apply a thin line of nail glue (or peel an adhesive tab and press it on) and place the press-on right at the cuticle line. Press firmly for at least 30 seconds.")}
                 ${applyStep('3', 'Smooth & Secure', 'Press from the center of the nail outward to push out any air bubbles. Hold each nail in place for the full 30 seconds before moving on. Once all ten are applied, avoid water for at least one hour so the adhesive can fully cure.')}
                 ${applyStep('4', 'Style & Go', "You're ready to go. To extend wear, dry your hands well after washing, wear gloves for cleaning, and apply cuticle oil daily around (not under) the press-on. With glue, expect 4+ weeks of wear; with adhesive tabs, around 2 weeks.")}
               </div>
@@ -503,7 +503,7 @@ subs.post('/subscribe', requireAuth, async (c) => {
 
 function giftBannerFor(state: string) {
   if (state === 'sent') {
-    return html`<div class="subs-contact-banner subs-contact-banner-ok" style="max-width:560px;margin:0 auto 18px;">Thanks — your gift request is on its way. We'll be in touch shortly to confirm and arrange delivery.</div>`;
+    return html`<div class="subs-contact-banner subs-contact-banner-ok" style="max-width:560px;margin:0 auto 18px;">Thanks, your gift request is on its way. We'll be in touch shortly to confirm and arrange delivery.</div>`;
   }
   if (state === 'missing') {
     return html`<div class="subs-contact-banner subs-contact-banner-err" style="max-width:560px;margin:0 auto 18px;">Please fill in your name, the recipient's name, and their email.</div>`;
@@ -515,14 +515,14 @@ function giftBannerFor(state: string) {
     return html`<div class="subs-contact-banner subs-contact-banner-err" style="max-width:560px;margin:0 auto 18px;">You've sent a lot of gift requests recently. Please try again in an hour.</div>`;
   }
   if (state === 'checkout_failed') {
-    return html`<div class="subs-contact-banner subs-contact-banner-err" style="max-width:560px;margin:0 auto 18px;">We couldn't reach our payment processor. Please try again — if it keeps happening, email noreply@fromourhandtoyours.com.</div>`;
+    return html`<div class="subs-contact-banner subs-contact-banner-err" style="max-width:560px;margin:0 auto 18px;">We couldn't reach our payment processor. Please try again. If it keeps happening, email noreply@fromourhandtoyours.com.</div>`;
   }
   return '';
 }
 
 function contactBannerFor(state: string) {
   if (state === 'sent') {
-    return html`<div class="subs-contact-banner subs-contact-banner-ok">Thanks — your message is on its way. We'll be in touch soon.</div>`;
+    return html`<div class="subs-contact-banner subs-contact-banner-ok">Thanks, your message is on its way. We'll be in touch soon.</div>`;
   }
   if (state === 'missing') {
     return html`<div class="subs-contact-banner subs-contact-banner-err">Please fill in your name, email, and message.</div>`;

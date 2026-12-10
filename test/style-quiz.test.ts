@@ -276,3 +276,14 @@ test('page: checkout step has the fine print; total is labelled before tax', asy
   assert.ok(page.includes('<span>Total before tax</span>'));
   assert.ok(!page.includes('Subtotal (+ tax)'));
 });
+
+// Catches: em dashes the customer reads on the quiz page (meta description, questions,
+// lone-dash cart placeholders) and in the text the script writes (profile, cart name).
+test('page and script: no em dash in what the customer reads', async () => {
+  const page = await (await call('/')).text();
+  assert.doesNotMatch(page.slice(page.indexOf('<main>'), page.indexOf('</main>')), /—/, 'quiz page body');
+  assert.doesNotMatch(page.match(/<meta name="description" content="([^"]*)"/)?.[1] ?? '', /—/, 'meta description');
+  const el = runQuiz(page, [...BASE, ['type', 'solid'], ['tone', 'neutral']]);
+  assert.equal(el('[data-sq-cart-name]').textContent, "Nail Tech's Pick: Classic (3 months)");
+  assert.doesNotMatch(el('[data-sq-profile-text]').textContent, /—/, 'profile text');
+});

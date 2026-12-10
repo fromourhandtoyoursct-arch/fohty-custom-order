@@ -45,7 +45,7 @@ Mix. Match. Make it uniquely yours.
 - "Handcrafted by a Licensed Nail Tech." (differentiator)
 - "More being made by hand soon." (end-of-grid placeholder)
 - "Choose the set that is uniquely you." (shop page heading)
-- "Two ways to get your unique set — pick the path that fits you." (subscription experience section)
+- "Two ways to get your unique set. Pick the path that fits you." (subscription experience section)
 
 ---
 

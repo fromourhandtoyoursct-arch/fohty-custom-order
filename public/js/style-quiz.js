@@ -192,10 +192,10 @@
       var length = state.length === 'Not sure' ? 'your ideal length' : state.length.toLowerCase();
       var msg = 'Sets tailored to your shape, length, and color preferences.';
       if (state.type === 'solid' && state.tone === 'bright') msg = 'Your nail technician will pair ' + shape + ', ' + length + ' sets with vivid, saturated colors.';
-      else if (state.type === 'solid' && state.tone === 'neutral') msg = 'Expect ' + shape + ', ' + length + ' sets in soft, understated colors — quiet, beautiful, easy to wear.';
+      else if (state.type === 'solid' && state.tone === 'neutral') msg = 'Expect ' + shape + ', ' + length + ' sets in soft, understated colors: quiet, beautiful, easy to wear.';
       else if (state.type === 'design' && state.design === 'simple' && state.scope === 'all') msg = shape.charAt(0).toUpperCase() + shape.slice(1) + ' sets at ' + length + ' length with cohesive details across every nail.';
       else if (state.type === 'design' && state.design === 'simple' && state.scope === 'accent') msg = shape.charAt(0).toUpperCase() + shape.slice(1) + ' sets at ' + length + ' length, mostly solid, with a handful of accent nails carrying delicate detail.';
-      else if (state.type === 'design' && state.design === 'bold' && state.scope === 'all') msg = shape.charAt(0).toUpperCase() + shape.slice(1) + ' sets at ' + length + ' length, fully decorated — nail art across every finger.';
+      else if (state.type === 'design' && state.design === 'bold' && state.scope === 'all') msg = shape.charAt(0).toUpperCase() + shape.slice(1) + ' sets at ' + length + ' length, fully decorated, with nail art across every finger.';
       else if (state.type === 'design' && state.design === 'bold' && state.scope === 'accent') msg = shape.charAt(0).toUpperCase() + shape.slice(1) + ' sets at ' + length + ' length with a few statement nails.';
       textEl.textContent = msg;
     }
@@ -211,7 +211,7 @@
     var tier = currentTier();
     var p = tier[state.commit === '6' ? 'p6' : 'p3'];
     var ship = document.querySelector('input[name="shipping"]').value === 'rush' ? 14.99 : 5.99;
-    if (nameEl) nameEl.textContent = "Nail Tech's Pick — " + tier.name + ' (' + period + ')';
+    if (nameEl) nameEl.textContent = "Nail Tech's Pick: " + tier.name + ' (' + period + ')';
     if (specsEl) specsEl.textContent = state.shape + ' · ' + state.length + ' · ' + profileName() + ' · ' + state.colors.length + ' color preference' + (state.colors.length === 1 ? '' : 's');
     if (priceEl) priceEl.innerHTML = '$' + p.perSet + '<span>/set</span>';
     if (subEl) subEl.textContent = '$' + p.total.toFixed(2);
