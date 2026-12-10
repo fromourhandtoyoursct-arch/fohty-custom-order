@@ -151,6 +151,54 @@
     if (e.key === 'Escape' && drawer && !drawer.hidden) closeDrawer();
   });
 
+  // ---------- Menu (under 980px, where the header nav is hidden) ----------
+  const menu = $('[data-menu]');
+  const menuScrim = $('[data-menu-scrim]');
+  const menuBtn = $('[data-menu-open]');
+  let menuOpen = false;
+  let menuHideTimer = null;
+
+  function openMenu() {
+    if (!menu || !menuScrim || !menuBtn) return;
+    // A close still finishing must not hide the panel just reopened.
+    clearTimeout(menuHideTimer);
+    menuOpen = true;
+    menu.hidden = false;
+    menuScrim.hidden = false;
+    document.body.style.overflow = 'hidden';
+    requestAnimationFrame(() => {
+      menu.classList.add('on');
+      menuScrim.classList.add('on');
+    });
+    menu.setAttribute('aria-hidden', 'false');
+    menuBtn.setAttribute('aria-expanded', 'true');
+    const first = $('a', menu);
+    if (first) first.focus();
+  }
+  function closeMenu() {
+    if (!menuOpen) return;
+    menuOpen = false;
+    menu.classList.remove('on');
+    menuScrim.classList.remove('on');
+    menu.setAttribute('aria-hidden', 'true');
+    menuBtn.setAttribute('aria-expanded', 'false');
+    menuBtn.focus();
+    menuHideTimer = setTimeout(() => {
+      menu.hidden = true;
+      menuScrim.hidden = true;
+      document.body.style.overflow = '';
+    }, 250);
+  }
+  if (menu && menuScrim && menuBtn) {
+    menuBtn.addEventListener('click', openMenu);
+    menuScrim.addEventListener('click', closeMenu);
+    $$('[data-menu-close]').forEach((b) => b.addEventListener('click', closeMenu));
+    $$('a', menu).forEach((a) => a.addEventListener('click', closeMenu));
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeMenu();
+    });
+  }
+
   // Qty steppers + remove inside drawer (event delegation)
   if (drawerBody) {
     drawerBody.addEventListener('click', async (e) => {

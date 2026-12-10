@@ -12,11 +12,25 @@ interface LayoutProps {
   children: any;
 }
 
+/** The four primary links: the desktop header nav and the menu shown under 980px. */
+const NAV_LINKS = [
+  { href: '/about', label: 'Our Story' },
+  { href: '/catalog', label: 'Shop' },
+  { href: '/subscriptions', label: 'Made For You, Monthly' },
+  { href: '/custom-order', label: 'Custom Order' },
+];
+
+/** True when `path` is the link's page or a page under it (/custom-order/thanks for /custom-order). */
+function isCurrent(path: string, href: string): boolean {
+  return path === href || path.startsWith(`${href}/`);
+}
+
 export function Layout({ c, title, description, canonical, children }: LayoutProps) {
   const env = c.env;
   const pageTitle = title === env.EMAIL_FROM_NAME ? title : `${title} · ${env.EMAIL_FROM_NAME}`;
   const desc = description ?? 'Hand-crafted press-on nail sets. From Our Hand To Yours.';
-  const canon = canonical ?? `${env.SITE_ORIGIN}${c.req.path}`;
+  const path = c.req.path;
+  const canon = canonical ?? `${env.SITE_ORIGIN}${path}`;
   const signedIn = !!c.get('user_id');
   const token = csrfToken(c);
   const version = versionLabel(env.CF_VERSION_METADATA);
@@ -50,12 +64,14 @@ export function Layout({ c, title, description, canonical, children }: LayoutPro
         <span class="brand-text">From Our Hand To Yours</span>
       </a>
       <nav class="header-nav" aria-label="Primary">
-        <a href="/about">Our Story</a>
-        <a href="/catalog">Shop</a>
-        <a href="/subscriptions">Made For You, Monthly</a>
-        <a href="/custom-order">Custom Order</a>
+        ${NAV_LINKS.map((l) => html`<a href="${l.href}">${l.label}</a>`)}
       </nav>
       <div class="header-utils">
+        <button type="button" class="header-menu-btn" data-menu-open aria-label="Menu" aria-expanded="false" aria-controls="site-menu" title="Menu">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16"></path>
+          </svg>
+        </button>
         <button type="button" class="header-search-btn" data-search-open aria-label="Search" title="Search">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
             <circle cx="11" cy="11" r="6.5"></circle><path d="m20 20-4.2-4.2"></path>
@@ -93,6 +109,23 @@ export function Layout({ c, title, description, canonical, children }: LayoutPro
       <div class="search-body" data-search-body></div>
     </div>
   </div>
+
+  <div class="scrim" data-menu-scrim hidden></div>
+  <nav class="drawer" id="site-menu" data-menu hidden aria-hidden="true" aria-label="Menu">
+    <div class="drawer-head">
+      <h3>Menu</h3>
+      <button type="button" data-menu-close aria-label="Close menu">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <path d="m6 6 12 12M18 6 6 18"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="menu-links">
+      ${NAV_LINKS.map((l) => (isCurrent(path, l.href)
+        ? html`<a href="${l.href}" class="active" aria-current="page">${l.label}</a>`
+        : html`<a href="${l.href}">${l.label}</a>`))}
+    </div>
+  </nav>
 
   <main>${children}</main>
 
