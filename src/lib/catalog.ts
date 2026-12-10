@@ -297,7 +297,7 @@ export function primaryImageUrl(snap: CatalogSnapshot, item: CatalogItem): strin
 }
 
 /** The shop's Shape filter options, in the order a product's shape is looked for. */
-export const SHOP_SHAPES = ['Almond', 'Coffin', 'Round', 'Square', 'Squoval', 'Stiletto', 'Holiday'];
+export const SHOP_SHAPES = ['Almond', 'Coffin', 'Oval', 'Round', 'Square', 'Squoval', 'Stiletto', 'Holiday'];
 /** The shop's Length filter options. */
 export const SHOP_LENGTHS = ['Short', 'Medium', 'Long'];
 /** The shape a product page shows when Square has no shape for the item. */
@@ -317,10 +317,18 @@ function categoryNames(snap: CatalogSnapshot, item: CatalogItem): string[] {
     .filter((n): n is string => !!n);
 }
 
+/**
+ * Other words set names use for an option: "Converse Square (Petite)" is Short, and
+ * "French Long Sq" (the word "Sq" only at the end of a name or category) is Square.
+ */
+const OPTION_ALIASES: Record<string, string> = { Short: '|\\bpetites?\\b', Square: '|\\bsq$' };
+
 /** The options named as a whole word (or its plural) in `texts`, in `options` order: "around" is not Round. */
 function optionsIn(options: string[], texts: string[]): string[] {
-  const hay = texts.join(' ');
-  return options.filter((o) => new RegExp(`\\b${o}s?\\b`, 'i').test(hay));
+  return options.filter((o) => {
+    const re = new RegExp(`\\b${o}s?\\b${OPTION_ALIASES[o] ?? ''}`, 'i');
+    return texts.some((t) => re.test(t.trim()));
+  });
 }
 
 /**
