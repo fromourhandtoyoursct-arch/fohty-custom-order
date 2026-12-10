@@ -4,6 +4,7 @@ import { Layout } from '../views/layout';
 import { csrfToken } from '../lib/csrf';
 import { consume } from '../lib/rate-limit';
 import { sendEmail } from '../lib/email';
+import { alertFirstName, sendStudioAlert } from '../lib/alerts';
 // catalog fetch removed — the redundant "inventory" pane was dropped from this page.
 import type { Env, HonoVars } from '../types';
 
@@ -372,6 +373,13 @@ styleQuiz.post('/submit', async (c) => {
         </body></html>`,
       }),
     ]).catch((err) => console.warn('style-quiz.email.failed', err instanceof Error ? err.message : String(err)))
+  );
+  // Phone alert beside the studio email; the term only when it is a number of months.
+  c.executionCtx.waitUntil(
+    sendStudioAlert(c.env, {
+      title: 'Subscription brief',
+      message: `${alertFirstName(first) || 'A customer'} sent a subscription brief. ${TIER_DATA[plan === 'Luxe' ? 'luxe' : 'classic'].label}, ${/^\d{1,2}$/.test(commitment) ? `${commitment} months` : 'term not given'}.`,
+    })
   );
 
   return c.redirect(`/style-quiz/thanks?plan=${encodeURIComponent(plan.toLowerCase())}`, 303);

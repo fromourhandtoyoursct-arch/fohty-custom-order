@@ -38,6 +38,9 @@
     // Cloudflare Turnstile widget "FOHTY order form": the public site key. The matching
     // TURNSTILE_SECRET is a Worker secret; the form check is enforced only once it is set.
     "TURNSTILE_SITE_KEY": "0x4AAAAAAGpfvIb2LdCccRIC"
+    // PUSHOVER_APP_TOKEN and PUSHOVER_USER_KEY (a group key or comma-separated user keys)
+    // are Worker secrets for the studio's phone alerts (src/lib/alerts.ts); with either
+    // unset no alert is sent. Set them in Workers and Pages > fothy > Settings > Variables and Secrets.
   },
   "triggers": {
     // 13:00 UTC is 8am EST / 9am EDT: the same Eastern date all year, for dated gift emails.

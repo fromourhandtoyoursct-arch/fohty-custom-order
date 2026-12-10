@@ -7,6 +7,9 @@ import { sendEmail } from '../lib/email';
 import { formatMoneyCents } from '../lib/money';
 import { sendGiftForOrder } from '../lib/gift-delivery';
 import { sendTrackingForOrder } from '../lib/tracking-email';
+import { alertFirstName, sendStudioAlert, squareOrderUrl } from '../lib/alerts';
+import { squareFetch } from '../lib/square';
+import { listSubscriptionPlans } from '../lib/subscriptions';
 import type { Env, HonoVars } from '../types';
 
 const webhooks = new Hono<{ Bindings: Env; Variables: HonoVars }>();
@@ -99,6 +102,12 @@ async function dispatchEvent(env: Env, event: SquareWebhookEvent): Promise<void>
     case 'subscription.created':
     case 'subscription.updated':
       await handleSubscriptionEvent(env, event);
+      // Phone alert for a new subscription; a failed alert never fails the webhook.
+      if (event.type === 'subscription.created') {
+        await sendSubscriptionAlert(env, event).catch((err) =>
+          safeLog('webhook.subscription_alert.failed', { event_id: event.event_id, error: err instanceof Error ? err.message : String(err) })
+        );
+      }
       break;
     case 'invoice.payment_made':
     case 'invoice.payment_failed':
@@ -174,8 +183,41 @@ async function handlePaymentEvent(env: Env, event: SquareWebhookEvent): Promise<
       await sendOrderConfirmation(env, claimed.cart_id, payment.order_id, payment.receipt_url).catch((err) =>
         safeLog('webhook.order_confirmation.failed', { order_id: payment.order_id, error: err instanceof Error ? err.message : String(err) })
       );
+      // Phone alert once per paid order (the claim above); a failed alert never fails the webhook.
+      await sendPaidOrderAlert(env, payment.order_id).catch((err) =>
+        safeLog('webhook.order_alert.failed', { order_id: payment.order_id, error: err instanceof Error ? err.message : String(err) })
+      );
     }
   }
+}
+
+interface SquareOrderForAlert {
+  order?: {
+    total_money?: { amount?: number; currency?: string };
+    line_items?: Array<{ catalog_object_id?: string; quantity?: string }>;
+    fulfillments?: Array<{ shipment_details?: { recipient?: { display_name?: string } } }>;
+  };
+}
+
+/** "Paid order" alert: total, buyer's first name, item count and reference, read from Square. */
+async function sendPaidOrderAlert(env: Env, orderId: string): Promise<void> {
+  const order = (await squareFetch<SquareOrderForAlert>(env, `/v2/orders/${encodeURIComponent(orderId)}`).catch(() => null))?.order;
+  const total = order?.total_money?.amount;
+  // Catalog lines are the items; the shipping line has no catalog object.
+  const items = (order?.line_items ?? [])
+    .filter((l) => l.catalog_object_id)
+    .reduce((n, l) => n + (Number.parseInt(l.quantity ?? '', 10) || 0), 0);
+  const buyer = alertFirstName(order?.fulfillments?.find((f) => f.shipment_details?.recipient?.display_name)?.shipment_details?.recipient?.display_name);
+  const parts = [
+    typeof total === 'number' ? formatMoneyCents(total, order?.total_money?.currency ?? 'USD') : 'Total not known',
+    buyer ? `from ${buyer}` : '',
+  ].filter(Boolean).join(' ');
+  await sendStudioAlert(env, {
+    title: 'Paid order',
+    message: `${parts}. ${order ? `${items} ${items === 1 ? 'item' : 'items'}. ` : ''}Ref ${orderId}.`,
+    url: squareOrderUrl(orderId),
+    urlTitle: 'Open in Square',
+  });
 }
 
 async function sendOrderConfirmation(env: Env, cartId: string, orderId: string, receiptUrl: string | undefined): Promise<void> {
@@ -258,6 +300,27 @@ async function handleSubscriptionEvent(env: Env, event: SquareWebhookEvent): Pro
     s.charged_through_date ?? null,
     s.card_id ?? null
   ).run();
+}
+
+/**
+ * "Subscription activated" alert, sent after the subscription is stored (or found
+ * unlinked): the plan's name from Square's catalog, and the first name when known.
+ */
+async function sendSubscriptionAlert(env: Env, event: SquareWebhookEvent): Promise<void> {
+  const s = ((event.data?.object ?? {}) as SubscriptionEventObject).subscription;
+  if (!s?.id) return;
+  const plans = await listSubscriptionPlans(env).catch(() => []);
+  const plan = plans.find((p) => p.variations.some((v) => v.id === s.plan_variation_id));
+  const variation = plan?.variations.find((v) => v.id === s.plan_variation_id);
+  const customer = s.customer_id
+    ? await squareFetch<{ customer?: { given_name?: string } }>(env, `/v2/customers/${encodeURIComponent(s.customer_id)}`).catch(() => null)
+    : null;
+  const first = alertFirstName(customer?.customer?.given_name);
+  const planName = plan ? `${plan.name}${variation?.name ? ` (${variation.name})` : ''}` : 'Plan not known';
+  await sendStudioAlert(env, {
+    title: 'Subscription activated',
+    message: `${planName}${first ? ` for ${first}` : ''}.`,
+  });
 }
 
 interface CustomerEventObject {

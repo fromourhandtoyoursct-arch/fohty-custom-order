@@ -8,6 +8,7 @@ import { ensureUserHasSquareCustomer } from '../lib/customers';
 import { sha256Hex } from '../lib/crypto';
 import { formatMoneyCents } from '../lib/money';
 import { sendEmail } from '../lib/email';
+import { alertFirstName, sendStudioAlert } from '../lib/alerts';
 import { saveContactMessage } from '../lib/contact-messages';
 import { consume } from '../lib/rate-limit';
 import { turnstileWidget, verifyTurnstile } from '../lib/turnstile';
@@ -325,6 +326,13 @@ subs.post('/contact', async (c) => {
       html: studioHtml,
       replyTo: email,
     }).catch((err) => console.warn('subs.contact.email.failed', err instanceof Error ? err.message : String(err)))
+  );
+  // Phone alert beside the studio email: the sender's first name only, never the message.
+  c.executionCtx.waitUntil(
+    sendStudioAlert(c.env, {
+      title: 'Contact message',
+      message: `New message from ${alertFirstName(name) || 'a visitor'}. The full message is in the studio inbox.`,
+    })
   );
 
   return c.redirect('/subscriptions?contact=sent#contact', 303);

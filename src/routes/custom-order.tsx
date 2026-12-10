@@ -4,6 +4,7 @@ import { Layout } from '../views/layout';
 import { csrfToken } from '../lib/csrf';
 import { consume } from '../lib/rate-limit';
 import { sendEmail } from '../lib/email';
+import { alertFirstName, sendStudioAlert } from '../lib/alerts';
 import { turnstileWidget, verifyTurnstile } from '../lib/turnstile';
 import { STUDIO_EMAIL } from '../lib/admin';
 import { ensureCustomOrdersTable } from '../lib/custom-orders';
@@ -369,6 +370,15 @@ customOrder.post('/submit', async (c) => {
         html: customerHtml,
       }),
     ]).catch((err) => console.warn('custom-order.email.failed', err instanceof Error ? err.message : String(err)))
+  );
+  // Phone alert beside the emails; shape and length only when they are form options.
+  c.executionCtx.waitUntil(
+    sendStudioAlert(c.env, {
+      title: 'Quote request',
+      message: `${alertFirstName(firstName) || 'A customer'} asked for a quote. Ref ${ref}. Shape: ${SHAPES.includes(shape) ? shape : 'not given'}. Length: ${LENGTHS.includes(length) ? length : 'not given'}.`,
+      url: `${c.env.SITE_ORIGIN}/admin/orders`,
+      urlTitle: 'Open orders',
+    })
   );
 
   return c.redirect('/custom-order/thanks', 303);

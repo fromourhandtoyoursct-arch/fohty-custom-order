@@ -45,6 +45,10 @@ export interface Env {
   SESSION_HMAC_KEY?: string;
   /** Cloudflare Turnstile secret; unset skips the Siteverify check. */
   TURNSTILE_SECRET?: string;
+  /** Pushover application token for studio phone alerts; unset (or no user key) sends none. */
+  PUSHOVER_APP_TOKEN?: string;
+  /** Pushover group key, or comma-separated user keys, the studio alerts go to. */
+  PUSHOVER_USER_KEY?: string;
 }
 
 /** Square Catalog ITEM (subset we care about). */

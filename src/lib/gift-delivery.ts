@@ -10,6 +10,7 @@
  * until two days after its date, when it ends 'failed' and the studio is told to send it by hand.
  */
 import { STUDIO_EMAIL } from './admin';
+import { sendStudioAlert, squareOrderUrl } from './alerts';
 import { escapeHtml, sendEmail } from './email';
 import { formatMoneyCents } from './money';
 import { safeLog } from './redact';
@@ -95,6 +96,13 @@ export async function sendGiftForOrder(env: Env, orderId: string, now: Date): Pr
     html: `<p>Square order <code>${escapeHtml(orderId)}</code> has been paid. ${recipientNote}</p>
            <p>From: ${escapeHtml(senderName)}<br>To: ${escapeHtml(recipientName)} &lt;${escapeHtml(recipientEmail)}&gt;<br>Amount: ${formatMoneyCents(amount)}${deliverOn ? `<br>Deliver on: ${escapeHtml(deliverOn)}` : ''}</p>`,
   }).catch(() => undefined);
+  // Phone alert beside the studio email: the gift type and amount only, no names.
+  await sendStudioAlert(env, {
+    title: 'Gift bought',
+    message: `Gift ${kindLabel(kind).toLowerCase()} paid: ${formatMoneyCents(amount)}.`,
+    url: squareOrderUrl(orderId),
+    urlTitle: 'Open in Square',
+  });
 }
 
 /**
