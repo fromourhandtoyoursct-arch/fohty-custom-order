@@ -7,16 +7,21 @@ import assert from 'node:assert/strict';
 import { Hono } from 'hono';
 import { securityHeaders } from '../src/lib/security-headers.ts';
 
-/** The form-action sources of the CSP the middleware sets on an HTML page. */
-async function formAction(): Promise<string[]> {
+/** The sources of one directive of the CSP the middleware sets on an HTML page. */
+async function directive(name: string): Promise<string[]> {
   const app = new Hono();
   app.use('*', securityHeaders);
   app.get('/', (c) => c.html('<p>hi</p>'));
   const csp = (await app.request('/')).headers.get('Content-Security-Policy');
   assert.ok(csp, 'no Content-Security-Policy on an HTML response');
-  const line = csp.split(';').map((d) => d.trim()).find((d) => d.startsWith('form-action '));
-  assert.ok(line, `no form-action directive in: ${csp}`);
+  const line = csp.split(';').map((d) => d.trim()).find((d) => d.startsWith(`${name} `));
+  assert.ok(line, `no ${name} directive in: ${csp}`);
   return line.split(/\s+/).slice(1);
+}
+
+/** The form-action sources of the CSP the middleware sets on an HTML page. */
+function formAction(): Promise<string[]> {
+  return directive('form-action');
 }
 
 /** Whether an https host-source (exact host or `*.` wildcard) allows the url. */
@@ -40,4 +45,20 @@ test('form-action allows each hop of the Square payment link redirect', async ()
   ]) {
     assert.ok(allows(sources, hop), `form-action ${sources.join(' ')} blocks ${hop}`);
   }
+});
+
+// Catches issue #12: Cloudflare Web Analytics injects beacon.min.js from
+// static.cloudflareinsights.com and posts to cloudflareinsights.com; script-src
+// and connect-src blocked both, so no visit was recorded. Turnstile must stay
+// allowed and script-src must not gain 'unsafe-inline'.
+test('script-src and connect-src allow the Cloudflare analytics beacon', async () => {
+  const scripts = await directive('script-src');
+  const beacon = 'https://static.cloudflareinsights.com/beacon.min.js';
+  assert.ok(allows(scripts, beacon), `script-src ${scripts.join(' ')} blocks ${beacon}`);
+  const turnstile = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
+  assert.ok(allows(scripts, turnstile), `script-src ${scripts.join(' ')} blocks ${turnstile}`);
+  assert.ok(!scripts.includes("'unsafe-inline'"), `script-src allows inline: ${scripts.join(' ')}`);
+  const connects = await directive('connect-src');
+  const report = 'https://cloudflareinsights.com/cdn-cgi/rum';
+  assert.ok(allows(connects, report), `connect-src ${connects.join(' ')} blocks ${report}`);
 });
