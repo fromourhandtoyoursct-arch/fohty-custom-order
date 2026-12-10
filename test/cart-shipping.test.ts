@@ -52,6 +52,13 @@ test('bag page with one $29.99 item shows Standard shipping $5.99, Total $35.98,
   assert.doesNotMatch(page, /free shipping/i);
 });
 
+// Issue #9: catches the bag page's hand-written note and guest checkout note printing an em dash.
+test('bag page with one item has no em dash', async () => {
+  const page = await (await get('/', 'text/html')).text();
+  assert.match(page, /hand-written\. It's just how we do\./, 'GET /cart note');
+  assert.ok(!page.includes('—'), 'GET /cart has an em dash');
+});
+
 /** A stub element; `onText` fires when the script sets its textContent. */
 function el(onText?: (t: string) => void) {
   let text = '';

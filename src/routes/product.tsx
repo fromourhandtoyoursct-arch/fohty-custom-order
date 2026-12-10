@@ -38,7 +38,7 @@ product.get('/:id', async (c) => {
     Layout({
       c,
       title: item.name,
-      description: item.descriptionPlaintext ?? item.description ?? `${item.name} — From Our Hand To Yours`,
+      description: item.descriptionPlaintext ?? item.description ?? `${item.name}: From Our Hand To Yours`,
       children: html`
         <section style="padding-bottom: 64px;">
           <div class="wrap">
@@ -99,7 +99,7 @@ product.get('/:id', async (c) => {
                         <span class="form-label">Variation</span>
                         <select name="variation_id" required>
                           ${item.variations.map(
-                            (v) => html`<option value="${v.id}">${v.name || 'Default'} — ${formatMoneyCents(v.priceCents)}</option>`
+                            (v) => html`<option value="${v.id}">${v.name || 'Default'}: ${formatMoneyCents(v.priceCents)}</option>`
                           )}
                         </select>
                       </label>`

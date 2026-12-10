@@ -223,6 +223,15 @@ test('paid order webhook: one "Paid order" alert with total, first name, items a
   assert.deepEqual(mails.map((m) => m.to), [['ana@example.test']]);
 });
 
+// Issue #9: catches the buyer's order confirmation subject carrying an em dash.
+test('paid order webhook: the order confirmation subject has no em dash', async () => {
+  await call('webhooks-square', '/api/webhooks/square', hook('payment.updated', { payment: { id: 'PAY2', order_id: 'ORD1', status: 'COMPLETED' } }), {}, (sql) => {
+    sql.exec(`INSERT INTO carts (id, email, subtotal_cents) VALUES ('cart1', 'ana@example.test', 4999)`);
+    sql.exec(`INSERT INTO checkout_attempts (idempotency_key, cart_id, cart_version, square_order_id) VALUES ('k1', 'cart1', 1, 'ORD1')`);
+  });
+  assert.deepEqual(mails.map((m) => m.subject), ['Thanks for your order: From Our Hand To Yours']);
+});
+
 // Catches: a Square subscription activation telling nobody at the studio.
 test('subscription.created webhook: one "Subscription activated" alert with plan and first name', async () => {
   const res = await call('webhooks-square', '/api/webhooks/square', hook('subscription.created', { subscription: { id: 'SUB1', customer_id: 'C1', plan_variation_id: 'V1' } }));

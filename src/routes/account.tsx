@@ -453,7 +453,7 @@ account.get('/addresses', async (c) => {
                           <div class="acct-address-eyebrow">Primary</div>
                           <div class="acct-address-name">${customer?.given_name ?? ''} ${customer?.family_name ?? ''}</div>
                           ${renderAddress(primary)}
-                          <p class="acct-address-note">To update your primary address, contact us — addresses are tied to your Square profile.</p>
+                          <p class="acct-address-note">To update your primary address, contact us. Addresses are tied to your Square profile.</p>
                         </article>`
                       : ''}
                     ${shippingAddrs.map(
@@ -542,7 +542,9 @@ account.get('/custom-orders', async (c) => {
                       let brief: any = {};
                       try { brief = JSON.parse(o.brief_json); } catch { /* ignore */ }
                       const date = new Date(o.created_at * 1000).toISOString().slice(0, 10);
-                      const label = `${brief.shape || '—'} · ${brief.length || '—'}${brief.styles && brief.styles.length ? ' · ' + brief.styles.slice(0,2).join(', ') : ''}`;
+                      // A missing part is left out, never shown as a dash.
+                      const label = [brief.shape, brief.length, Array.isArray(brief.styles) ? brief.styles.slice(0,2).join(', ') : '']
+                        .filter(Boolean).join(' · ');
                       return html`<div class="acct-activity-row">
                         <span class="acct-activity-date">${date}</span>
                         <span class="acct-activity-name">${label}</span>

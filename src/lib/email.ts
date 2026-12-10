@@ -67,7 +67,7 @@ export async function sendEmail(env: Env, params: SendEmailParams): Promise<Send
 /** Render the magic-link email body. */
 export function magicLinkEmail(env: Env, magicUrl: string): { subject: string; html: string; text: string } {
   const subject = `Sign in to ${env.EMAIL_FROM_NAME}`;
-  const text = `Hi,\n\nClick the link below to sign in (valid for 15 minutes):\n\n${magicUrl}\n\nIf you didn't request this, you can safely ignore it.\n\n— ${env.EMAIL_FROM_NAME}`;
+  const text = `Hi,\n\nClick the link below to sign in (valid for 15 minutes):\n\n${magicUrl}\n\nIf you didn't request this, you can safely ignore it.\n\n${env.EMAIL_FROM_NAME}`;
   const html = `<!DOCTYPE html><html><body style="font-family:Helvetica,Arial,sans-serif;color:#2c4a38;background:#F5F0E8;padding:40px;">
     <table style="max-width:520px;margin:0 auto;background:#fefdfb;border-radius:12px;padding:32px;border:1px solid #b8d4c4;">
       <tr><td>

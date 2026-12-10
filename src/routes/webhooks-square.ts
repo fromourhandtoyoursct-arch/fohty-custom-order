@@ -238,7 +238,7 @@ async function sendOrderConfirmation(env: Env, cartId: string, orderId: string, 
   const subtotalLine = row.subtotal_cents
     ? `<p style="font-size:15px;margin:8px 0;"><strong>Subtotal:</strong> ${formatMoneyCents(row.subtotal_cents)} (tax + shipping calculated at checkout)</p>`
     : '';
-  const subject = 'Thanks for your order — From Our Hand To Yours';
+  const subject = 'Thanks for your order: From Our Hand To Yours';
   const html = `<!DOCTYPE html><html><body style="font-family:Helvetica,Arial,sans-serif;color:#2c4a38;background:#F5F0E8;padding:40px;">
     <table style="max-width:560px;margin:0 auto;background:#fefdfb;border-radius:12px;padding:32px;border:1px solid #b8d4c4;">
       <tr><td>

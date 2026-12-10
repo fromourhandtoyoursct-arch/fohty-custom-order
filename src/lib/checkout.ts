@@ -90,7 +90,7 @@ function classifySquareError(err: SquareApiError): { code: CheckoutError['code']
       return { code: 'address_invalid', field: 'address', message: 'We couldn\'t validate that shipping address. Please check the street, city, state, and ZIP.' };
     }
   }
-  return { code: 'square_failure', field: undefined, message: 'Something went wrong creating your payment link. Please try again — if it keeps happening, email noreply@fromourhandtoyours.com.' };
+  return { code: 'square_failure', field: undefined, message: 'Something went wrong creating your payment link. Please try again. If it keeps happening, email noreply@fromourhandtoyours.com.' };
 }
 
 export interface BuyerAddressInput {
@@ -206,7 +206,7 @@ export async function createPaymentLink(
     if (cur?.payment_link_url) {
       return { paymentLinkUrl: cur.payment_link_url, paymentLinkId: '', squareOrderId: undefined, idempotencyKey, reused: true };
     }
-    throw new CheckoutError('square_failure', 'Checkout is being processed — please try again in a moment.');
+    throw new CheckoutError('square_failure', 'Checkout is being processed. Please try again in a moment.');
   }
 
   const redirectUrl = `${env.SITE_ORIGIN}${opts.redirectPath ?? '/checkout/return'}`;

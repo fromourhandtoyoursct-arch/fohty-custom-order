@@ -48,7 +48,7 @@ search.get('/', async (c) => {
               : results.length === 0
                 ? html`<div class="search-page-empty">
                     <p class="search-page-noresults">No results for "${q}".</p>
-                    <p class="search-page-noresults-hint">Try a different shape, palette, or occasion — or <a href="/catalog">browse the full shop</a>.</p>
+                    <p class="search-page-noresults-hint">Try a different shape, palette, or occasion, or <a href="/catalog">browse the full shop</a>.</p>
                   </div>`
                 : html`<p class="search-page-count">${results.length} ${results.length === 1 ? 'set' : 'sets'} found.</p>
                   <div class="cgrid">

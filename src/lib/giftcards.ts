@@ -158,7 +158,7 @@ function giftCardEmailHtml(args: { recipientName: string; senderName: string; gi
           <div style="font-family:monospace;font-size:22px;color:#2c4a38;margin-top:8px;letter-spacing:0.05em;">${escape(gan)}</div>
         </div>
         <p style="font-size:14px;">Use this code on the payment page during checkout at <a href="${env.SITE_ORIGIN}" style="color:#96c8aa;">${env.SITE_ORIGIN}</a>.</p>
-        <p style="font-size:12px;color:#8aa898;margin-top:24px;">Keep this email safe — anyone with this code can redeem the gift.</p>
+        <p style="font-size:12px;color:#8aa898;margin-top:24px;">Keep this email safe. Anyone with this code can redeem the gift.</p>
       </td></tr>
     </table>
   </body></html>`;

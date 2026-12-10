@@ -45,3 +45,20 @@ test('createCheckoutLink: catalog lines plus shipping, cart metadata, link recor
   const row = sql.prepare(`SELECT cart_id, cart_version, status, square_order_id FROM checkout_attempts`).get();
   assert.deepEqual({ ...row }, { cart_id: 'cart1', cart_version: 3, status: 'created', square_order_id: 'ORD9' });
 });
+
+// Issue #9: catches the message a buyer reads when Square refuses the link carrying an em dash.
+test('createCheckoutLink: a Square error the shop does not map shows a message with no em dash', async () => {
+  console.log = () => {};
+  globalThis.fetch = (async () => Response.json({ errors: [{ category: 'INVALID_REQUEST_ERROR', code: 'BAD_REQUEST' }] }, { status: 400 })) as typeof fetch;
+  const { db } = memoryDb();
+  const env = { DB: db, SITE_ORIGIN: 'https://example.test', SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't', SQUARE_LOCATION_ID: 'L1' } as unknown as Env;
+  const cart: Cart = { id: 'cart2', items: [], version: 1, created_at: 0, updated_at: 0 };
+  const line = { variation_id: 'VAR1', qty: 1, item_id: 'I1', item_name: 'Set', variation_name: 'M', unit_price_cents: 2500, currency: 'USD', image_url: null, line_subtotal_cents: 2500, available: true };
+  const hydrated = { id: 'cart2', version: 1, lines: [line], subtotal_cents: 2500, currency: 'USD', any_unavailable: false } as HydratedCart;
+
+  await assert.rejects(createCheckoutLink(env, cart, hydrated, { shippingMethod: 'standard' }), (err: Error) => {
+    assert.match(err.message, /^Something went wrong creating your payment link\. Please try again\. If it keeps happening/);
+    assert.ok(!err.message.includes('—'), err.message);
+    return true;
+  });
+});

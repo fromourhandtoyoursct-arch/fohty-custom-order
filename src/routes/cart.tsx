@@ -87,7 +87,7 @@ cart.get('/', async (c) => {
                   </div>`
                 )}
                 <div class="cart-note">
-                  <p class="script-note">A small note will be tucked inside, hand-written — it's just how we do.</p>
+                  <p class="script-note">A small note will be tucked inside, hand-written. It's just how we do.</p>
                 </div>
               </div>
               <aside class="cart-side">
@@ -105,7 +105,7 @@ cart.get('/', async (c) => {
                 ${signedIn
                   ? html`<a class="btn btn-secondary btn-sm btn-block cart-side-form-secondary" href="/checkout?mode=signin">Use your account</a>`
                   : html`<a class="btn btn-secondary btn-sm btn-block cart-side-form-secondary" href="/login?return_to=%2Fcheckout%3Fmode%3Dsignin">Sign in for faster checkout</a>`}
-                <p class="cart-side-note">No account needed — we'll just need an email so we can send your tracking. Subscriptions require an account.</p>
+                <p class="cart-side-note">No account needed. We'll just need an email so we can send your tracking. Subscriptions require an account.</p>
               </aside>
             </div>
           </div>

@@ -131,7 +131,7 @@ auth.get('/auth/magic/:token', async (c) => {
                 <input type="hidden" name="token" value="${token}">
                 <button type="submit" class="btn btn-primary btn-large btn-block">Confirm and sign in</button>
               </form>
-              <p class="hint hint-muted">If you didn't request this, close this page — nothing will happen.</p>
+              <p class="hint hint-muted">If you didn't request this, close this page. Nothing will happen.</p>
             </div>
           </section>`,
       })
