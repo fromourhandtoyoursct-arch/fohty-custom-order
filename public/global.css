@@ -794,7 +794,8 @@ p { margin-bottom: 1em; }
 }
 .subs-cards {
   display: grid; gap: 24px;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  /* min(): one 320px column is wider than a 320px phone's content box. */
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
   max-width: 880px; margin: 0 auto;
 }
 .subs-card {
@@ -2684,4 +2685,19 @@ p { margin-bottom: 1em; }
   .hero-strip .ph:nth-child(2),
   .hero-strip .ph:nth-child(3) { transform: none; }
   .hero-cta-row { flex-direction: column; gap: 18px; }
+}
+/* Phones: the header row must fit the screen. The nav is hidden here, so the
+   brand takes the shrinkable column and its wordmark ends in an ellipsis.
+   500px, not 480px: the full header row is 483px wide. */
+@media (max-width: 500px) {
+  .header-inner { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .brand { min-width: 0; gap: 8px; }
+  .brand-logo { width: 34px; height: 34px; }
+  .brand-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 13px; letter-spacing: 0; }
+  .header-utils { gap: 12px; }
+  .cart-pill { padding: 6px 10px; gap: 6px; }
+  .cart-pill-label { display: none; }
+}
+@media (max-width: 360px) {
+  .brand-text { display: none; }
 }

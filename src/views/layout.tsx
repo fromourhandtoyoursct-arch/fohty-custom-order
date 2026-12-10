@@ -87,7 +87,7 @@ export function Layout({ c, title, description, canonical, children }: LayoutPro
             <path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8L5 8Z"></path>
             <path d="M9 8V6a3 3 0 0 1 6 0v2"></path>
           </svg>
-          Bag · <span data-cart-count>0</span>
+          <span class="cart-pill-label">Bag ·</span> <span data-cart-count>0</span>
         </a>
       </div>
     </div>
