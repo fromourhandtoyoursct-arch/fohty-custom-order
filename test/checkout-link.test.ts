@@ -8,7 +8,7 @@ import { memoryDb } from './helpers/memory-db.ts';
 import type { Cart, Env, HydratedCart } from '../src/types.ts';
 
 // Imported after the hooks: a static import would resolve checkout.ts's extensionless imports first.
-const { createCheckoutLink } = await import('../src/lib/checkout.ts');
+const { createCheckoutLink, createPaymentLink } = await import('../src/lib/checkout.ts');
 
 const realFetch = globalThis.fetch;
 const realLog = console.log;
@@ -44,6 +44,20 @@ test('createCheckoutLink: catalog lines plus shipping, cart metadata, link recor
   assert.equal(order.pricing_options, undefined, 'the cart takes its tax from the catalog items');
   const row = sql.prepare(`SELECT cart_id, cart_version, status, square_order_id FROM checkout_attempts`).get();
   assert.deepEqual({ ...row }, { cart_id: 'cart1', cart_version: 3, status: 'created', square_order_id: 'ORD9' });
+});
+
+// Catches: the "Checkout is being processed" message, read by a buyer whose second
+// tab finds the first tab's claim still fresh, getting its em dash back.
+test('createPaymentLink: a checkout another tab is still claiming shows a message with no em dash', async () => {
+  const { sql, db } = memoryDb();
+  sql.prepare(`INSERT INTO checkout_attempts (idempotency_key, cart_id, cart_version, status) VALUES ('k1', 'cart3', 1, 'claiming')`).run();
+  globalThis.fetch = (async () => { throw new Error('Square must not be called while another tab holds the claim'); }) as typeof fetch;
+  const env = { DB: db, SITE_ORIGIN: 'https://example.test' } as unknown as Env;
+  const opts = { idempotencyKey: 'k1', cartId: 'cart3', cartVersion: 1, lineItems: [], currency: 'USD' };
+  await assert.rejects(createPaymentLink(env, opts), (err: Error) => {
+    assert.equal(err.message, 'Checkout is being processed. Please try again in a moment.');
+    return true;
+  });
 });
 
 // Issue #9: catches the message a buyer reads when Square refuses the link carrying an em dash.

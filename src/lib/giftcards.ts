@@ -144,7 +144,7 @@ export async function activateGiftCardsForOrder(env: Env, orderId: string, payme
   }
 }
 
-function giftCardEmailHtml(args: { recipientName: string; senderName: string; giftMessage: string; amount: number; gan: string; env: Env }): string {
+export function giftCardEmailHtml(args: { recipientName: string; senderName: string; giftMessage: string; amount: number; gan: string; env: Env }): string {
   const { recipientName, senderName, giftMessage, amount, gan, env } = args;
   return `<!DOCTYPE html><html><body style="font-family:Helvetica,Arial,sans-serif;color:#2c4a38;background:#F5F0E8;padding:40px;">
     <table style="max-width:520px;margin:0 auto;background:#fefdfb;border-radius:12px;padding:32px;border:1px solid #b8d4c4;">
