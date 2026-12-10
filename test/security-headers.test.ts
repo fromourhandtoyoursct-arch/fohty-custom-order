@@ -5,7 +5,8 @@ import '../scripts/ts-hooks.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { securityHeaders } from '../src/lib/security-headers.ts';
+// Imported after the hooks load: the module imports './crypto' with no extension.
+const { securityHeaders } = await import('../src/lib/security-headers.ts');
 
 /** The sources of one directive of the CSP the middleware sets on an HTML page. */
 async function directive(name: string): Promise<string[]> {
@@ -61,4 +62,30 @@ test('script-src and connect-src allow the Cloudflare analytics beacon', async (
   const connects = await directive('connect-src');
   const report = 'https://cloudflareinsights.com/cdn-cgi/rum';
   assert.ok(allows(connects, report), `connect-src ${connects.join(' ')} blocks ${report}`);
+});
+
+// Catches issue #13: script-src had no nonce, so the inline bot-check script
+// Cloudflare injects (it copies the header's nonce onto it) was blocked on every
+// page. The nonce must be fresh per response, match the one the views read from
+// the context, and sit beside 'self' and Turnstile with no 'unsafe-inline'.
+test('script-src carries a per-response nonce the views can read', async () => {
+  const app = new Hono<{ Variables: { csp_nonce: string } }>();
+  app.use('*', securityHeaders);
+  app.get('/', (c) => c.html(`<p>${c.get('csp_nonce')}</p>`));
+  const load = async () => {
+    const res = await app.request('/');
+    const csp = res.headers.get('Content-Security-Policy') ?? '';
+    const scripts = csp.split(';').map((d) => d.trim()).find((d) => d.startsWith('script-src ')) ?? '';
+    const nonces = scripts.split(/\s+/).filter((s) => s.startsWith("'nonce-"));
+    assert.equal(nonces.length, 1, `want one nonce in script-src: ${scripts}`);
+    const value = nonces[0]!.match(/^'nonce-([A-Za-z0-9_-]{22})'$/)?.[1];
+    assert.ok(value, `nonce is not 16 bytes of base64url: ${nonces[0]}`);
+    assert.equal(await res.text(), `<p>${value}</p>`, 'view got a different nonce than the header');
+    for (const kept of ["'self'", 'https://challenges.cloudflare.com']) {
+      assert.ok(scripts.includes(` ${kept}`), `script-src lost ${kept}: ${scripts}`);
+    }
+    assert.ok(!scripts.includes("'unsafe-inline'"), `script-src allows inline: ${scripts}`);
+    return value;
+  };
+  assert.notEqual(await load(), await load(), 'two responses share one nonce');
 });

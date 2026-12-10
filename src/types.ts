@@ -4,6 +4,8 @@
 export type HonoVars = {
   csrf_token: string;
   csrf_skip: boolean;
+  /** This response's CSP script nonce (lib/security-headers.ts), for any inline <script nonce>. */
+  csp_nonce: string;
   cart_id: string;
   user_id?: number;
   square_customer_id?: string;
