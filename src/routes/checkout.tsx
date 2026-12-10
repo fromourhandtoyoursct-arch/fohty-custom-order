@@ -18,7 +18,7 @@ function shippingLabelFor(method: string): string {
 function errorMessageFor(code: string): string | null {
   switch (code) {
     case 'email_invalid':
-      return "That email address wasn't accepted. Please double-check it — Square needs a real, deliverable address (no @example.com).";
+      return "That email address wasn't accepted. Please double-check it. Square needs a real, deliverable address (no @example.com).";
     case 'address_invalid':
       return "We couldn't validate your shipping address. Please check the street, city, state, and ZIP and try again.";
     case 'invalid':
@@ -32,7 +32,7 @@ function errorMessageFor(code: string): string | null {
 
 const checkout = new Hono<{ Bindings: Env; Variables: HonoVars }>();
 
-/** GET /checkout — Guest / Sign-in chooser, then order review */
+/** GET /checkout: Guest / Sign-in chooser, then order review */
 checkout.get('/', async (c) => {
   const cartId = ensureCartCookie(c);
   const cart = await loadCart(c.env, cartId);
@@ -76,10 +76,10 @@ checkout.get('/', async (c) => {
                       : html`<a class="co-mode-card" href="/login?return_to=/checkout?mode=signin">
                           <span class="eyebrow">Saves your details</span>
                           <h3>Sign in</h3>
-                          <p>Magic link — we'll email you a one-tap login. Required if you're subscribing.</p>
+                          <p>Magic link: we'll email you a one-tap login. Required if you're subscribing.</p>
                           <span class="co-mode-link">Sign in →</span>
                         </a>`}
-                    <p class="script-note co-mode-note">Subscription items in your bag will require an account — we'll prompt you if needed.</p>
+                    <p class="script-note co-mode-note">Subscription items in your bag will require an account. We'll prompt you if needed.</p>
                   </div>
                 </div>
                 ${renderSidebar(hydrated, shippingCents, totalCents)}
@@ -110,7 +110,7 @@ checkout.get('/', async (c) => {
                     <span class="eyebrow">Payment</span>
                     <h2 class="co-review-head">Ready to pay?</h2>
                     <div class="co-review-box">
-                      <p>You'll complete shipping &amp; payment on our secure Square page. We never see your card number — promise.</p>
+                      <p>You'll complete shipping &amp; payment on our secure Square page. We never see your card number, promise.</p>
                       <form method="post" action="/checkout">
                         <input type="hidden" name="_csrf" value="${token}">
                         <input type="hidden" name="mode" value="signin">
@@ -173,7 +173,8 @@ checkout.get('/', async (c) => {
                       <h2 class="co-review-head">What's your email?</h2>
                       <p class="co-signin-link">Already have an account? <a href="/login?return_to=%2Fcheckout%3Fmode%3Dsignin">Sign in</a></p>
                       <div class="fld"><label for="co-email">Email</label>
-                        <input id="co-email" name="email" type="email" required maxlength="200" placeholder="you@there.com">
+                        <input id="co-email" name="email" type="email" required maxlength="200" placeholder="you@there.com" aria-describedby="co-email-err">
+                        <p class="co-inline-error" id="co-email-err" hidden>Please enter a valid email address.</p>
                       </div>
                       <label class="co-checkbox">
                         <input type="checkbox" name="newsletter_opt_in" value="1" checked>
@@ -189,14 +190,20 @@ checkout.get('/', async (c) => {
                       <span class="eyebrow">Where to send it</span>
                       <h2 class="co-review-head">Shipping address</h2>
                       <div class="fld-row">
-                        <div class="fld"><label for="co-first">First name</label><input id="co-first" name="first_name" required maxlength="80"></div>
-                        <div class="fld"><label for="co-last">Last name</label><input id="co-last" name="last_name" required maxlength="80"></div>
+                        <div class="fld"><label for="co-first">First name</label><input id="co-first" name="first_name" required maxlength="80" aria-describedby="co-first-err">
+                          <p class="co-inline-error" id="co-first-err" hidden>Please enter your first name.</p></div>
+                        <div class="fld"><label for="co-last">Last name</label><input id="co-last" name="last_name" required maxlength="80" aria-describedby="co-last-err">
+                          <p class="co-inline-error" id="co-last-err" hidden>Please enter your last name.</p></div>
                       </div>
-                      <div class="fld"><label for="co-addr">Address</label><input id="co-addr" name="address" required maxlength="200"></div>
+                      <div class="fld"><label for="co-addr">Address</label><input id="co-addr" name="address" required maxlength="200" aria-describedby="co-addr-err">
+                        <p class="co-inline-error" id="co-addr-err" hidden>Please enter your street address.</p></div>
                       <div class="fld-row fld-row-city">
-                        <div class="fld"><label for="co-city">City</label><input id="co-city" name="city" required maxlength="80"></div>
-                        <div class="fld"><label for="co-state">State</label><input id="co-state" name="state" required maxlength="2" minlength="2" autocapitalize="characters" pattern="[A-Za-z]{2}" placeholder="CA"></div>
-                        <div class="fld"><label for="co-zip">ZIP</label><input id="co-zip" name="zip" required maxlength="12"></div>
+                        <div class="fld"><label for="co-city">City</label><input id="co-city" name="city" required maxlength="80" aria-describedby="co-city-err">
+                          <p class="co-inline-error" id="co-city-err" hidden>Please enter your city.</p></div>
+                        <div class="fld"><label for="co-state">State</label><input id="co-state" name="state" required maxlength="2" minlength="2" autocapitalize="characters" pattern="[A-Za-z]{2}" placeholder="CA" aria-describedby="co-state-err">
+                          <p class="co-inline-error" id="co-state-err" hidden>Please enter a 2-letter state, like CA.</p></div>
+                        <div class="fld"><label for="co-zip">ZIP</label><input id="co-zip" name="zip" required maxlength="12" aria-describedby="co-zip-err">
+                          <p class="co-inline-error" id="co-zip-err" hidden>Please enter your ZIP code.</p></div>
                       </div>
                       <p class="co-hint" style="color:var(--ink-2);">We'll confirm details on the Square checkout page.</p>
                       <div class="co-step-nav-row">
@@ -230,7 +237,7 @@ checkout.get('/', async (c) => {
                       <span class="eyebrow">Payment</span>
                       <h2 class="co-review-head">One last step.</h2>
                       <div class="co-review-box">
-                        <p>You'll complete payment on our secure Square page. We never see your card number — promise.</p>
+                        <p>You'll complete payment on our secure Square page. We never see your card number, promise.</p>
                         <button type="submit" class="btn btn-primary btn-lg btn-block" data-pay-btn data-base-total="${hydrated.subtotal_cents}" ${hydrated.any_unavailable ? 'disabled aria-disabled="true"' : ''}>Pay ${formatMoneyCents(totalCents)} on Square →</button>
                       </div>
                       <div class="co-step-nav-row" style="margin-top:12px;">
@@ -277,7 +284,7 @@ checkout.get('/', async (c) => {
                     </div>
                     <button type="submit" class="btn btn-primary btn-lg">Send me a link</button>
                   </form>
-                  <p class="script-note" style="margin-top:18px;font-size:14px;">Or <a class="btn-link" href="/checkout?mode=guest">continue as guest</a> — same checkout, less typing.</p>
+                  <p class="script-note" style="margin-top:18px;font-size:14px;">Or <a class="btn-link" href="/checkout?mode=guest">continue as guest</a>. Same checkout, less typing.</p>
                 </div>
               </div>
               ${renderSidebar(hydrated, shippingCents, totalCents)}
@@ -310,7 +317,7 @@ function renderSidebar(hydrated: { lines: Array<{ image_url?: string | null; ite
   </aside>`;
 }
 
-/** POST /checkout — creates Square Payment Link, 303→Square */
+/** POST /checkout: creates Square Payment Link, 303→Square */
 checkout.post('/', async (c) => {
   const cartId = ensureCartCookie(c);
   const cart = await loadCart(c.env, cartId);
@@ -330,7 +337,7 @@ checkout.post('/', async (c) => {
   const submittedEmail = String((form as any).email ?? '').trim().toLowerCase();
   const optIn = String((form as any).newsletter_opt_in ?? '') === '1';
   let buyerEmail = EMAIL_RE.test(submittedEmail) ? submittedEmail : undefined;
-  // Signed-in checkouts don't include an email field — look it up so the order-confirmation
+  // Signed-in checkouts don't include an email field: look it up so the order-confirmation
   // webhook has somewhere to send the receipt.
   const userId = c.get('user_id');
   if (!buyerEmail && userId) {
@@ -380,7 +387,7 @@ checkout.post('/', async (c) => {
   }
 });
 
-/** GET /checkout/return — UI thank-you ONLY. Order completion owned by webhooks. */
+/** GET /checkout/return: UI thank-you ONLY. Order completion owned by webhooks. */
 checkout.get('/return', async (c) => {
   const orderId = c.req.query('orderId') || c.req.query('order_id') || null;
   const cartCookie = getCookie(c, '__Host-cart');

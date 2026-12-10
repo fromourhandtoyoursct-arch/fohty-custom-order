@@ -70,16 +70,37 @@
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  // Inline errors as on the custom order form (public/js/custom-order.js): a red border
+  // and the field's own message under it (named by aria-describedby), with no scroll.
+  function markField(el, bad) {
+    el.classList.toggle('co-err', bad);
+    if (bad) el.setAttribute('aria-invalid', 'true');
+    else el.removeAttribute('aria-invalid');
+    var msgId = el.getAttribute('aria-describedby');
+    var msg = msgId ? document.getElementById(msgId) : null;
+    if (msg) msg.hidden = !bad;
+  }
+  document.querySelectorAll('[data-step-pane] input[required]').forEach(function (el) {
+    el.addEventListener('input', function () {
+      if (el.classList.contains('co-err')) markField(el, false);
+    });
+  });
+
   document.querySelectorAll('[data-step-next]').forEach(function (btn) {
     btn.addEventListener('click', function () {
       var form = btn.closest('form');
       if (!form) return;
       var pane = btn.closest('[data-step-pane]');
-      var invalid = false;
+      var bad = [];
       pane.querySelectorAll('input[required]').forEach(function (el) {
-        if (!el.reportValidity()) invalid = true;
+        var invalid = !String(el.value || '').trim() || !el.checkValidity();
+        markField(el, invalid);
+        if (invalid) bad.push(el);
       });
-      if (invalid) return;
+      if (bad.length) {
+        try { bad[0].focus({ preventScroll: true }); } catch (e) { bad[0].focus(); }
+        return;
+      }
       show(btn.dataset.stepNext);
     });
   });
