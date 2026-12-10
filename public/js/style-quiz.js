@@ -10,7 +10,7 @@
     if (ruleEl) LUXE_WHEN = JSON.parse(ruleEl.textContent);
   } catch (e) { TIER = {}; LUXE_WHEN = {}; }
   // The tier from the answers, by the rule the server orders with (tierFor in
-  // src/routes/style-quiz.tsx): bold design is Luxe, the rest Classic.
+  // src/lib/style-quiz-orders.ts): bold design is Luxe, the rest Classic.
   function currentTier() {
     return TIER[state.type === LUXE_WHEN.type && state.design === LUXE_WHEN.design ? 'luxe' : 'classic'];
   }
@@ -218,5 +218,27 @@
     if (shipEl) shipEl.textContent = '$' + ship.toFixed(2);
     if (totalEl) totalEl.textContent = '$' + (p.total + ship).toFixed(2);
   }
+
+  // Place Order: sent with fetch, so the server answers {url} (Square's payment page)
+  // or {error}, shown on the checkout step with every answer kept.
+  var form = document.querySelector('[data-sq-form]');
+  if (form) form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var errEl = document.querySelector('[data-sq-error]');
+    var btn = document.querySelector('[data-sq-submit]');
+    function showError(msg) {
+      if (errEl) { errEl.textContent = msg; errEl.hidden = false; }
+      if (btn) btn.disabled = false;
+    }
+    if (errEl) errEl.hidden = true;
+    if (btn) btn.disabled = true;
+    return fetch('/style-quiz/submit', { method: 'POST', body: new FormData(form), headers: { accept: 'application/json' }, credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d && d.url) { window.location.href = d.url; return; }
+        showError((d && d.error) || 'We could not open the payment page. Nothing has been charged. Please try again.');
+      })
+      .catch(function () { showError('We could not reach the payment page. Nothing has been charged. Please try again.'); });
+  });
   show('q1');
 })();

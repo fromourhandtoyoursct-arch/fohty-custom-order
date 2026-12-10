@@ -3,18 +3,13 @@ import { html, raw } from 'hono/html';
 import { Layout } from '../views/layout';
 import { csrfToken } from '../lib/csrf';
 import { consume } from '../lib/rate-limit';
-import { sendEmail } from '../lib/email';
-import { alertFirstName, sendStudioAlert } from '../lib/alerts';
 import { STUDIO_EMAIL } from '../lib/admin';
+import { CheckoutError, createPaymentLink, shippingCentsFor } from '../lib/checkout';
+import { LUXE_WHEN, QUIZ_CART_PREFIX, TIER_DATA, tierFor, type QuizAnswers } from '../lib/style-quiz-orders';
 // catalog fetch removed — the redundant "inventory" pane was dropped from this page.
 import type { Env, HonoVars } from '../types';
 
 const styleQuiz = new Hono<{ Bindings: Env; Variables: HonoVars }>();
-
-const TIER_DATA = {
-  classic: { name: 'Classic', label: 'Classic Plan', p3: { perSet: 40, total: 120 }, p6: { perSet: 36, total: 216 } },
-  luxe:    { name: 'Luxe',    label: 'Luxe Plan',    p3: { perSet: 50, total: 150 }, p6: { perSet: 45, total: 270 } },
-};
 
 const COLOR_OPTS = [
   { id: 'neutrals', label: 'Neutrals + nudes', dot: 'linear-gradient(135deg, #E8D8C0 0%, #C9A98A 100%)' },
@@ -28,20 +23,13 @@ const COLOR_OPTS = [
 const SHAPES = ['Round', 'Square', 'Squoval', 'Almond', 'Coffin', 'Stiletto', 'Not sure'];
 const LENGTHS = ['Short', 'Medium', 'Long', 'Extra Long', 'Not sure'];
 
-/**
- * The plan tier from the quiz answers (CLAUDE.md): solid or simple = Classic,
- * bold = Luxe. LUXE_WHEN is the one source of this rule: the server uses it for
- * the order, and the page prints it (#sq-tier-rule) for public/js/style-quiz.js,
- * which shows the price of the same tier.
- */
-const LUXE_WHEN = { type: 'design', design: 'bold' };
-export function tierFor(type: string, design: string): 'classic' | 'luxe' {
-  return type === LUXE_WHEN.type && design === LUXE_WHEN.design ? 'luxe' : 'classic';
-}
+// The plan tier comes from the answers: tierFor and LUXE_WHEN in src/lib/style-quiz-orders.ts.
 
 function errorMessage(code: string): string {
   switch (code) {
     case 'invalid_email': return 'Please enter a valid email address.';
+    case 'invalid_plan': return 'Please choose a 3 or 6 month plan.';
+    case 'payment': return 'We could not open the payment page. Nothing has been charged. Please try again, or email us at ' + STUDIO_EMAIL + '.';
     case 'rate_limited': return 'Too many orders from this connection. Please try again in an hour or email us at ' + STUDIO_EMAIL + '.';
     default: return 'Something went wrong. Please try again.';
   }
@@ -260,6 +248,7 @@ styleQuiz.get('/', async (c) => {
                     <p style="color: var(--ink-2); font-size: 13px; margin-bottom: 10px;">You'll complete payment on our secure Square page. We never see your card number.</p>
                   </div>
                   <p class="sq-fine">Nail Tech's Pick sets are final sale. Your style profile is creative direction, not a guarantee.</p>
+                  <div class="alert alert-error" data-sq-error role="alert" hidden></div>
                   <div class="sq-nav">
                     <button type="button" class="sq-back" data-sq-go="back">← Back</button>
                     <button type="submit" class="sq-next" data-sq-submit>Place Order →</button>
@@ -284,7 +273,7 @@ styleQuiz.get('/thanks', (c) => {
   return c.html(
     Layout({
       c,
-      title: 'Style saved',
+      title: 'Thank you',
       children: html`
         <section class="sq-page">
           <div class="wrap" style="max-width: 640px; text-align: center;">
@@ -294,9 +283,9 @@ styleQuiz.get('/thanks', (c) => {
                   <path d="M7 16.5l6 6 12-12"></path>
                 </svg>
               </div>
-              <h2 class="co-confirm-head">Order received!</h2>
-              <p class="co-confirm-text">Your ${tier} subscription brief has been sent to our nail technician. You'll receive a confirmation email and we'll be in touch within 1-2 business days to finalize your first set.</p>
-              <p class="co-confirm-text co-studio-line">We'll reach out by email to walk you through the next steps before any charges.</p>
+              <h2 class="co-confirm-head">Thank you!</h2>
+              <p class="co-confirm-text">Your ${tier} plan is paid on Square. Your style brief goes to our nail technician as soon as Square confirms the payment, and you'll receive a confirmation email.</p>
+              <p class="co-confirm-text co-studio-line">We'll be in touch within 1-2 business days about your first set.</p>
               <div style="display:inline-flex;gap:12px;margin-top:18px;flex-wrap:wrap;justify-content:center;">
                 <a class="btn btn-primary" href="/catalog">Keep shopping</a>
                 <a class="btn btn-secondary" href="/account">My account</a>
@@ -309,24 +298,34 @@ styleQuiz.get('/thanks', (c) => {
   );
 });
 
+/**
+ * Place Order: saves the answers in D1 (style_quiz_orders), makes the Square payment
+ * link for the plan total plus shipping (createPaymentLink, src/lib/checkout.ts), saves
+ * Square's order id and sends the customer to Square. No email here: the payment
+ * webhook sends them once Square reports the payment (sendQuizPaidEmails).
+ * The page script posts with Accept: application/json and gets {url} or {error}, so an
+ * error shows inline with the answers kept; a plain form post gets redirects.
+ */
 styleQuiz.post('/submit', async (c) => {
+  const wantsJson = (c.req.header('accept') ?? '').includes('application/json');
+  const fail = (code: string, status: 400 | 429 | 502, message = errorMessage(code)) =>
+    wantsJson ? c.json({ error: message }, status) : c.redirect(`/style-quiz?error=${code}`, 303);
   const ip = c.req.header('cf-connecting-ip') || 'unknown';
   const rl = await consume(c.env, { name: 'style-quiz-ip', limit: 10, periodSec: 3600 }, ip).catch(() => null);
   if (rl && !rl.allowed) {
-    return c.redirect('/style-quiz?error=rate_limited', 303);
+    return fail('rate_limited', 429);
   }
   const form = await c.req.parseBody();
   const get = (k: string) => String(form[k] ?? '').trim().slice(0, 200);
 
-  const mode = get('mode'); // 'inventory' or 'techpick'
-  const skuId = get('sku_id');
+  const mode = get('mode'); // 'techpick' (the page has no inventory pick)
   const commitment = get('commitment');
   const shape = get('shape');
   const length = get('length');
   const type = get('type');
   const tone = get('tone');
   const design = get('design');
-  const plan = TIER_DATA[tierFor(type, design)].name;
+  const tier = tierFor(type, design);
   const scope = get('scope');
   const colors = get('colors');
   const shipping = get('shipping');
@@ -346,66 +345,57 @@ styleQuiz.post('/submit', async (c) => {
     if (user?.email) email = user.email;
   }
   if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-    return c.redirect('/style-quiz?error=invalid_email', 303);
+    return fail('invalid_email', 400);
+  }
+  // The term sets the charge, so only the two plans on the page are accepted.
+  if (commitment !== '3' && commitment !== '6') {
+    return fail('invalid_plan', 400);
   }
 
-  const studioHtml = `<!DOCTYPE html><html><body style="font-family:Helvetica,Arial,sans-serif;color:#2c4a38;background:#F5F0E8;padding:24px;">
-    <table style="max-width:640px;margin:0 auto;background:#fefdfb;border-radius:12px;padding:32px;border:1px solid #b8d4c4;">
-      <tr><td>
-        <h1 style="font-family:Georgia,serif;font-size:22px;margin:0 0 16px;color:#2c4a38;">New ${esc(plan)} subscription · ${esc(mode === 'inventory' ? 'Inventory pick' : "Nail Tech's Pick")}</h1>
-        <table style="width:100%;border-collapse:collapse;">
-          ${row('Plan', `${plan} · ${commitment} months`)}
-          ${row('Customer', `${first} ${last} · ${email}${phone ? ` · ${phone}` : ''}`)}
-          ${row('Ship to', `${street}${apt ? ', ' + apt : ''}, ${city}, ${state} ${zip}`)}
-          ${row('Shipping', shipping === 'rush' ? 'Rush ($14.99)' : 'Standard ($5.99)')}
-          ${mode === 'inventory' ? row('First set SKU', skuId) : ''}
-          ${mode === 'techpick' ? `
-            ${row('Shape', shape)}
-            ${row('Length', length)}
-            ${row('Type', type)}
-            ${tone ? row('Tone', tone) : ''}
-            ${design ? row('Design', design) : ''}
-            ${scope ? row('Scope', scope) : ''}
-            ${row('Colors', colors)}
-          ` : ''}
-        </table>
-      </td></tr>
-    </table>
-  </body></html>`;
+  const shippingMethod = shipping === 'rush' ? 'rush' : 'standard';
+  const planCents = TIER_DATA[tier][commitment === '6' ? 'p6' : 'p3'].total * 100;
+  // 32 hex characters: the payment link's idempotency key and Square reference_id (40 at most).
+  const id = crypto.randomUUID().replace(/-/g, '');
+  const answers: QuizAnswers = { mode, shape, length, type, tone, design, scope, colors, phone, first, last, street, apt, city, state, zip };
+  const setStatus = (status: string, squareOrderId: string | null = null) =>
+    c.env.DB.prepare(`UPDATE style_quiz_orders SET status = ?, square_order_id = ?, updated_at = unixepoch() WHERE id = ?`)
+      .bind(status, squareOrderId, id).run();
 
-  c.executionCtx.waitUntil(
-    Promise.all([
-      sendEmail(c.env, {
-        to: 'FromOurHandToYours.CT@gmail.com',
-        subject: `New ${plan} subscription brief — ${first} ${last}`,
-        html: studioHtml,
-        replyTo: email,
-      }),
-      sendEmail(c.env, {
-        to: email,
-        subject: `We received your ${plan} subscription brief`,
-        html: `<!DOCTYPE html><html><body style="font-family:Helvetica,Arial,sans-serif;color:#2c4a38;background:#F5F0E8;padding:40px;">
-          <table style="max-width:520px;margin:0 auto;background:#fefdfb;border-radius:12px;padding:32px;border:1px solid #b8d4c4;">
-            <tr><td>
-              <h1 style="font-family:Georgia,serif;font-size:24px;margin:0 0 16px;color:#2c4a38;">You're all set, ${esc(first)}!</h1>
-              <p style="font-size:15px;line-height:1.55;">We've received your ${esc(plan)} subscription brief and we'll have your first set ready soon.</p>
-              <p style="font-size:15px;line-height:1.55;">We'll reach out within 1-2 business days to walk you through the next steps before any charges.</p>
-              <p style="font-style:italic;color:#96c8aa;margin-top:32px;font-family:Georgia,serif;">With love,<br>From Our Hand To Yours</p>
-            </td></tr>
-          </table>
-        </body></html>`,
-      }),
-    ]).catch((err) => console.warn('style-quiz.email.failed', err instanceof Error ? err.message : String(err)))
-  );
-  // Phone alert beside the studio email; the term only when it is a number of months.
-  c.executionCtx.waitUntil(
-    sendStudioAlert(c.env, {
-      title: 'Subscription brief',
-      message: `${alertFirstName(first) || 'A customer'} sent a subscription brief. ${TIER_DATA[plan === 'Luxe' ? 'luxe' : 'classic'].label}, ${/^\d{1,2}$/.test(commitment) ? `${commitment} months` : 'term not given'}.`,
-    })
-  );
+  try {
+    await c.env.DB.prepare(
+      `INSERT INTO style_quiz_orders (id, user_id, email, tier, commitment, shipping, amount_cents, answers_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(id, userId ?? null, email, tier, Number(commitment), shippingMethod, planCents + shippingCentsFor(shippingMethod), JSON.stringify(answers)).run();
+  } catch (err) {
+    console.warn('style-quiz.save.failed', err instanceof Error ? err.message : String(err));
+    return fail('payment', 502);
+  }
 
-  return c.redirect(`/style-quiz/thanks?plan=${encodeURIComponent(plan.toLowerCase())}`, 303);
+  try {
+    const link = await createPaymentLink(c.env, {
+      idempotencyKey: id,
+      cartId: `${QUIZ_CART_PREFIX}${id}`,
+      cartVersion: 0,
+      lineItems: [{
+        name: `Nail Tech's Pick: ${TIER_DATA[tier].label}, ${commitment} months`,
+        quantity: '1',
+        base_price_money: { amount: planCents, currency: 'USD' },
+      }],
+      currency: 'USD',
+      autoApplyTaxes: true,
+      shippingMethod,
+      userId,
+      buyerEmail: email,
+      buyerAddress: { first_name: first, last_name: last, address_line_1: street, locality: city, administrative_district_level_1: state, postal_code: zip },
+      redirectPath: `/style-quiz/thanks?plan=${tier}`,
+    });
+    await setStatus('link_created', link.squareOrderId ?? null);
+    return wantsJson ? c.json({ url: link.paymentLinkUrl }) : c.redirect(link.paymentLinkUrl, 303);
+  } catch (err) {
+    console.warn('style-quiz.payment_link.failed', err instanceof Error ? err.message : String(err));
+    await setStatus('link_failed').catch(() => undefined);
+    // Square's own words only for a field the customer can fix (email, address, ZIP).
+    return fail('payment', 502, err instanceof CheckoutError && err.field ? err.message : errorMessage('payment'));
+  }
 });
 
 function commitBlock(tier: { name: string; label: string; p3: { perSet: number; total: number }; p6: { perSet: number; total: number } }) {
@@ -425,14 +415,6 @@ function commitBlock(tier: { name: string; label: string; p3: { perSet: number; 
       </button>
     </div>
   </div>`;
-}
-
-function row(label: string, value: string): string {
-  if (!value) return '';
-  return `<tr><td style="padding:6px 12px 6px 0;color:#5a7a68;font-size:13px;width:140px;vertical-align:top;">${esc(label)}</td><td style="padding:6px 0;color:#2c4a38;font-size:14px;">${esc(value)}</td></tr>`;
-}
-function esc(s: string): string {
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 export default styleQuiz;

@@ -102,17 +102,19 @@ export interface BuyerAddressInput {
   postal_code?: string;
 }
 
+export interface CheckoutLinkOpts {
+  userId?: number;
+  redirectPath?: string;
+  buyerEmail?: string;
+  shippingMethod?: 'standard' | 'rush' | string;
+  buyerAddress?: BuyerAddressInput;
+}
+
 export async function createCheckoutLink(
   env: Env,
   cart: Cart,
   hydrated: HydratedCart,
-  opts: {
-    userId?: number;
-    redirectPath?: string;
-    buyerEmail?: string;
-    shippingMethod?: 'standard' | 'rush' | string;
-    buyerAddress?: BuyerAddressInput;
-  } = {}
+  opts: CheckoutLinkOpts = {}
 ): Promise<CheckoutResult> {
   if (hydrated.lines.length === 0) {
     throw new CheckoutError('empty', 'Your cart is empty.');
@@ -125,10 +127,42 @@ export async function createCheckoutLink(
   }
 
   const shippingMethod = opts.shippingMethod === 'rush' ? 'rush' : 'standard';
+  const idempotencyKey = await buildIdempotencyKey(cart, hydrated, shippingMethod);
+  return createPaymentLink(env, {
+    ...opts,
+    shippingMethod,
+    idempotencyKey,
+    cartId: cart.id,
+    cartVersion: cart.version,
+    lineItems: hydrated.lines.map((l) => ({
+      catalog_object_id: l.variation_id,
+      quantity: String(l.qty),
+    })),
+    currency: hydrated.lines[0]?.currency || 'USD',
+  });
+}
+
+/**
+ * The Square Payment Link for one set of line items plus the chosen shipping line,
+ * claimed and recorded in checkout_attempts under `idempotencyKey` (steps 4 to 6 above).
+ * createCheckoutLink calls it for the shop cart; the style quiz for its plan, with a
+ * `quiz:<id>` cartId and one priced line (autoApplyTaxes so Square adds the tax).
+ */
+export async function createPaymentLink(
+  env: Env,
+  opts: CheckoutLinkOpts & {
+    idempotencyKey: string;
+    cartId: string;
+    cartVersion: number;
+    lineItems: Array<Record<string, unknown>>;
+    currency: string;
+    autoApplyTaxes?: boolean;
+  }
+): Promise<CheckoutResult> {
+  const { idempotencyKey, cartId } = opts;
+  const shippingMethod = opts.shippingMethod === 'rush' ? 'rush' : 'standard';
   const shippingCents = shippingCentsFor(shippingMethod);
   const shippingLabel = shippingMethod === 'rush' ? 'Rush Shipping' : 'Standard Shipping';
-
-  const idempotencyKey = await buildIdempotencyKey(cart, hydrated, shippingMethod);
 
   // Step 1: short-circuit if we already created a link for this exact cart state.
   const existing = await env.DB.prepare(
@@ -161,7 +195,7 @@ export async function createCheckoutLink(
          WHERE checkout_attempts.status = 'failed'
             OR (checkout_attempts.status = 'claiming' AND checkout_attempts.updated_at < ? - 60)
        RETURNING idempotency_key`
-  ).bind(idempotencyKey, cart.id, cart.version, opts.userId ?? null, now, now, now).first();
+  ).bind(idempotencyKey, cartId, opts.cartVersion, opts.userId ?? null, now, now, now).first();
 
   if (!claim) {
     // Another worker is currently creating this link OR a successful row exists we should re-read.
@@ -189,14 +223,10 @@ export async function createCheckoutLink(
     }
   }
 
-  const cartLineItems = hydrated.lines.map((l) => ({
-    catalog_object_id: l.variation_id,
-    quantity: String(l.qty),
-  }));
   const shippingLineItem = {
     name: shippingLabel,
     quantity: '1',
-    base_price_money: { amount: shippingCents, currency: hydrated.lines[0]?.currency || 'USD' },
+    base_price_money: { amount: shippingCents, currency: opts.currency },
   };
 
   const addr = opts.buyerAddress;
@@ -221,13 +251,14 @@ export async function createCheckoutLink(
       location_id: env.SQUARE_LOCATION_ID,
       reference_id: idempotencyKey,
       ...(customerId ? { customer_id: customerId } : {}),
-      line_items: [...cartLineItems, shippingLineItem],
+      line_items: [...opts.lineItems, shippingLineItem],
       metadata: {
-        fothy_cart_id: cart.id,
+        fothy_cart_id: cartId,
         fothy_attempt_id: idempotencyKey,
         fothy_shipping_method: shippingMethod,
         ...(opts.userId ? { fothy_user_id: String(opts.userId) } : {}),
       },
+      ...(opts.autoApplyTaxes ? { pricing_options: { auto_apply_taxes: true } } : {}),
     },
     checkout_options: {
       redirect_url: redirectUrl,

@@ -1,8 +1,8 @@
 // Studio phone alerts (issue #14) as the real routes and webhook send them: each of
-// quote request, subscription brief, contact message, paid order, subscription
-// activated and gift bought makes one Pushover POST beside its unchanged emails,
+// quote request, paid subscription brief (style quiz), contact message, paid order,
+// subscription activated and gift bought makes one Pushover POST beside its emails,
 // with no customer email or phone in it, and none with the secrets unset. The .tsx
-// routes use extensionless imports Node cannot load, so the four route files are
+// routes use extensionless imports Node cannot load, so the three route files are
 // bundled once with esbuild and driven with app.request(), over the in-memory D1.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -54,10 +54,10 @@ const realLog = console.log;
 
 before(async () => {
   const out = await build({
-    entryPoints: ['src/routes/custom-order.tsx', 'src/routes/style-quiz.tsx', 'src/routes/subscriptions.tsx', 'src/routes/webhooks-square.ts'],
+    entryPoints: ['src/routes/custom-order.tsx', 'src/routes/subscriptions.tsx', 'src/routes/webhooks-square.ts'],
     bundle: true, format: 'esm', platform: 'node', write: false, outdir: 'out', logLevel: 'silent',
   });
-  for (const name of ['custom-order', 'style-quiz', 'subscriptions', 'webhooks-square']) {
+  for (const name of ['custom-order', 'subscriptions', 'webhooks-square']) {
     const file = out.outputFiles.find((f) => f.path.endsWith(`${name}.js`));
     assert.ok(file, `no bundle for ${name}`);
     apps[name] = (await import(`data:text/javascript;base64,${Buffer.from(file.text).toString('base64')}`)).default as App;
@@ -156,7 +156,6 @@ test('quote request: one "Quote request" alert with name, ref, shape, length, an
 // (at the 5 s abort), so the order reads alert-aborted before response.
 const FORMS: [string, string, Record<string, string>][] = [
   ['custom-order', '/submit', ORDER],
-  ['style-quiz', '/submit', { plan: 'classic', commitment: '3', email: 'ana@example.test', first: 'Ana' }],
   ['subscriptions', '/contact', { name: 'Ana', email: 'ana@example.test', message: 'Hi' }],
 ];
 for (const [app, path, fields] of FORMS) {
@@ -181,13 +180,23 @@ test('secrets unset: no Pushover call, emails still sent', async () => {
   assert.equal(mails.length, 2);
 });
 
-// Catches: a quiz subscription brief reaching only the inbox, or the street address in the alert.
-test('subscription brief: one "Subscription brief" alert with name, plan and term', async () => {
-  await call('style-quiz', '/submit', post({ type: 'design', design: 'bold', commitment: '6', email: 'ana@example.test', phone: '5551234567', first: 'Ana', last: 'Lopez', street: '12 Elm St' }));
+// Catches: a paid quiz plan reaching only the inbox, the street address in the alert,
+// the emails not sent from the payment webhook (they no longer go at submit, #5), or
+// the quiz order getting the shop's cart confirmation and "Paid order" alert instead.
+test('paid style quiz order webhook: one "Subscription brief" alert, studio and customer emails', async () => {
+  const answers = { mode: 'techpick', shape: 'Almond', length: 'Short', type: 'design', tone: '', design: 'bold', scope: 'all', colors: 'pinks', phone: '5551234567', first: 'Ana', last: 'Lopez', street: '12 Elm St', apt: '', city: 'Hartford', state: 'CT', zip: '06103' };
+  let sqlRef: ReturnType<typeof memoryDb>['sql'] | undefined;
+  const res = await call('webhooks-square', '/api/webhooks/square', hook('payment.updated', { payment: { id: 'PAY3', order_id: 'QORD1', status: 'COMPLETED' } }), SECRETS, (sql) => {
+    sqlRef = sql;
+    sql.prepare(`INSERT INTO style_quiz_orders (id, email, tier, commitment, shipping, amount_cents, answers_json, square_order_id, status) VALUES ('q1', 'ana@example.test', 'luxe', 6, 'rush', 28499, ?, 'QORD1', 'link_created')`).run(JSON.stringify(answers));
+    sql.exec(`INSERT INTO checkout_attempts (idempotency_key, cart_id, cart_version, square_order_id, status) VALUES ('q1', 'quiz:q1', 0, 'QORD1', 'created')`);
+  });
+  assert.equal(res.status, 200);
   const a = oneAlert();
   assert.equal(a.title, 'Subscription brief');
-  assert.equal(a.message, 'Ana sent a subscription brief. Luxe Plan, 6 months.');
-  assert.equal(mails.length, 2);
+  assert.equal(a.message, 'Ana paid for a subscription brief. Luxe Plan, 6 months.');
+  assert.deepEqual(mails.map((m) => m.to).sort(), [['FromOurHandToYours.CT@gmail.com'], ['ana@example.test']].sort());
+  assert.equal((sqlRef!.prepare(`SELECT status FROM style_quiz_orders WHERE id = 'q1'`).get() as { status: string }).status, 'paid');
 });
 
 // Catches: the contact message body or the sender's email reaching Pushover.

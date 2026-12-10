@@ -10,6 +10,7 @@ import { sendTrackingForOrder } from '../lib/tracking-email';
 import { alertFirstName, sendStudioAlert, squareOrderUrl } from '../lib/alerts';
 import { squareFetch } from '../lib/square';
 import { listSubscriptionPlans } from '../lib/subscriptions';
+import { QUIZ_CART_PREFIX, sendQuizPaidEmails } from '../lib/style-quiz-orders';
 import type { Env, HonoVars } from '../types';
 
 const webhooks = new Hono<{ Bindings: Env; Variables: HonoVars }>();
@@ -179,7 +180,13 @@ async function handlePaymentEvent(env: Env, event: SquareWebhookEvent): Promise<
       safeLog('webhook.gift_email.failed', { order_id: payment.order_id, error: err instanceof Error ? err.message : String(err) })
     );
 
-    if (claimed?.cart_id) {
+    if (claimed?.cart_id.startsWith(QUIZ_CART_PREFIX)) {
+      // A style quiz plan (src/routes/style-quiz.tsx): its studio brief, the customer's
+      // confirmation and the "Subscription brief" alert, sent once now that it is paid.
+      await sendQuizPaidEmails(env, claimed.cart_id.slice(QUIZ_CART_PREFIX.length)).catch((err) =>
+        safeLog('webhook.quiz_emails.failed', { order_id: payment.order_id, error: err instanceof Error ? err.message : String(err) })
+      );
+    } else if (claimed?.cart_id) {
       await sendOrderConfirmation(env, claimed.cart_id, payment.order_id, payment.receipt_url).catch((err) =>
         safeLog('webhook.order_confirmation.failed', { order_id: payment.order_id, error: err instanceof Error ? err.message : String(err) })
       );
