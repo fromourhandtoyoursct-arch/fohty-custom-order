@@ -286,4 +286,8 @@ test('page and script: no em dash in what the customer reads', async () => {
   const el = runQuiz(page, [...BASE, ['type', 'solid'], ['tone', 'neutral']]);
   assert.equal(el('[data-sq-cart-name]').textContent, "Nail Tech's Pick: Classic (3 months)");
   assert.doesNotMatch(el('[data-sq-profile-text]').textContent, /—/, 'profile text');
+  // The bold, all-nails profile message (style-quiz.js:198) is its own string.
+  const bold = runQuiz(page, [...BASE, ['type', 'design'], ['design', 'bold'], ['scope', 'all']]);
+  assert.equal(bold('[data-sq-profile-name]').textContent, 'Full Expression', 'not the bold, all-nails branch');
+  assert.doesNotMatch(bold('[data-sq-profile-text]').textContent, /—/, 'bold, all-nails profile text');
 });

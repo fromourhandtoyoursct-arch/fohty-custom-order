@@ -236,3 +236,18 @@ test('subscriptions page: Made For You, Monthly wording, no hands labels, no em 
   assert.deepEqual([...body.matchAll(/subs-path-eyebrow">([^<]*)</g)].map((m) => m[1]), ['Your design', 'Our pick']);
   assert.doesNotMatch(desc + body.slice(body.indexOf('<main>'), body.indexOf('</main>')), /—/, 'description or page body');
 });
+
+// Catches: an em dash back in the gift `sent` and `checkout_failed` banners or the
+// contact `sent` banner, which the plain `/` load above never renders.
+test('subscriptions page: gift and contact banners have no em dash', async () => {
+  const banners = async (query: string) => {
+    const body = await (await call(subs, `/?${query}`, {}, {})).res.text();
+    // div only: the contact form's hidden bot-check error is a <p> with the same class.
+    return [...body.matchAll(/<div class="subs-contact-banner [^"]*"[^>]*>([^<]*)</g)].map((m) => m[1]);
+  };
+  const sent = await banners('gift=sent&contact=sent');
+  assert.equal(sent.length, 2, `gift=sent&contact=sent banners: ${JSON.stringify(sent)}`);
+  const failed = await banners('gift=checkout_failed');
+  assert.equal(failed.length, 1, `gift=checkout_failed banners: ${JSON.stringify(failed)}`);
+  for (const text of [...sent, ...failed]) assert.doesNotMatch(text, /—/, text);
+});
