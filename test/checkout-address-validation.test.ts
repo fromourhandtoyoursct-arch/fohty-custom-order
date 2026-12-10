@@ -143,3 +143,54 @@ test('Continue on an empty address step marks each empty field red with its mess
   assert.deepEqual(names.filter((n) => inputs[n].classList.contains('co-err')), []);
   assert.equal(pane3.hidden, false, 'filled step moves on to shipping');
 });
+
+// Issue #15: the "We couldn't continue" banner from ?error=email_invalid stayed over the
+// address, shipping and payment steps after the email was fixed, as the steps switch
+// without a reload. Runs public/js/checkout.js on a guest page that came back with the error.
+function guestWithEmailError() {
+  const email = el({ value: 'ana@example.com', removeEventListener() {} });
+  const banner = el({ hidden: false, dataset: { errorField: 'email', initialStep: '1' } });
+  const pane1 = el({ dataset: { stepPane: '1' }, hidden: false, querySelectorAll: () => [email] });
+  const pane2 = el({ dataset: { stepPane: '2' } });
+  const next = el({ dataset: { stepNext: '2' }, closest: (s: string) => (s === 'form' ? {} : pane1) });
+  const prev = el({ dataset: { stepPrev: '1' } });
+  const urls: string[] = [];
+  const document = {
+    querySelector: (s: string) => ({ '[data-co-error-banner]': banner, 'input[name="email"]': email } as Record<string, unknown>)[s] ?? null,
+    querySelectorAll: (s: string) => ({
+      '[data-step-pane]': [pane1, pane2], '[data-step-next]': [next], '[data-step-prev]': [prev],
+      '[data-step-pane] input[required]': [email],
+    } as Record<string, unknown[]>)[s] ?? [],
+    getElementById: () => null,
+  };
+  runInNewContext(readFileSync(new URL('../public/js/checkout.js', import.meta.url), 'utf8'), {
+    document, URL,
+    window: {
+      scrollTo() {},
+      location: { href: 'https://example.test/checkout?mode=guest&error=email_invalid&field=email' },
+      history: { state: null, replaceState: (_s: unknown, _t: string, u: string) => { urls.push(u); } },
+    },
+  });
+  return { email, banner, pane2, next, prev, urls };
+}
+
+test('error banner (#15): stays when going back, hides and leaves the URL on Continue to the address step', () => {
+  const { banner, pane2, next, prev, urls } = guestWithEmailError();
+  assert.equal(banner.hidden, false, 'banner shown on the contact step');
+  prev.listeners.click();
+  assert.equal(banner.hidden, false, 'back to contact with no change keeps the banner');
+  assert.deepEqual(urls, [], 'URL untouched while the banner stays');
+  next.listeners.click();
+  assert.equal(pane2.hidden, false, 'moved on to the address step');
+  assert.equal(banner.hidden, true, 'stale banner hidden on the address step');
+  assert.deepEqual(urls, ['/checkout?mode=guest'], 'error and field dropped so a reload shows no banner');
+});
+
+test('error banner (#15): editing the flagged email hides it', () => {
+  const { email, banner, urls } = guestWithEmailError();
+  email.value = 'ana@gmail.com';
+  email.listeners.input();
+  assert.equal(banner.hidden, true, 'banner hidden once the email changes');
+  assert.equal(email.classList.contains('co-err'), false);
+  assert.deepEqual(urls, ['/checkout?mode=guest']);
+});

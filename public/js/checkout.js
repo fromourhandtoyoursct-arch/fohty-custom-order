@@ -101,6 +101,7 @@
         try { bad[0].focus({ preventScroll: true }); } catch (e) { bad[0].focus(); }
         return;
       }
+      clearErrorBanner();
       show(btn.dataset.stepNext);
     });
   });
@@ -110,6 +111,19 @@
 
   // If the server sent us back with ?error=..., open the relevant step and highlight the field.
   var errBanner = document.querySelector('[data-co-error-banner]');
+  // The steps switch without a reload, so the server's banner would stay over the later
+  // steps: hide it once the flagged field is edited or a step is passed, and drop the
+  // error from the address bar so a reload does not bring it back. Going back keeps it.
+  function clearErrorBanner() {
+    if (!errBanner || errBanner.hidden) return;
+    errBanner.hidden = true;
+    try {
+      var url = new URL(window.location.href);
+      url.searchParams.delete('error');
+      url.searchParams.delete('field');
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    } catch (e) { /* no history API: the banner is still hidden */ }
+  }
   if (errBanner) {
     var initialStep = errBanner.dataset.initialStep || '1';
     show(initialStep);
@@ -122,6 +136,7 @@
         input.addEventListener('input', function once() {
           input.classList.remove('co-err');
           input.removeEventListener('input', once);
+          clearErrorBanner();
         });
       }
     }
