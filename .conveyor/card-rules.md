@@ -1,0 +1,1 @@
+- For every changed string, banner, email or migration, add a test that reads that exact output and fails if the old form comes back. A test must not depend on setup that already did the work; it should still fail when a new file or call site is added but left off a hard-coded list.
