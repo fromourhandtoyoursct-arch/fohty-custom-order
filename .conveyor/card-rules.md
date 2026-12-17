@@ -1,1 +1,2 @@
 - For every changed string, banner, email or migration, add a test that reads that exact output and fails if the old form comes back. A test must not depend on setup that already did the work; it should still fail when a new file or call site is added but left off a hard-coded list.
+- Before adding a script, helper or explanatory comment, search for an existing one and reuse it rather than adding a second name for the same thing. Check every comment and doc line against what the code actually does, and keep all references pointing at the same single name.
