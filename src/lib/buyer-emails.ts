@@ -9,6 +9,7 @@
  * Quiz plans have their own confirmation (src/lib/style-quiz-orders.ts); other orders get none.
  * The order id is claimed in buyer_emails (migrations/0008_buyer_emails.sql) before sending,
  * so repeated payment events send nothing more. Transactional: no marketing footer.
+ * For gifts, sendGiftDeliveredNote tells the same buyer once the recipient's gift email is sent.
  */
 import { alertFirstName } from './alerts';
 import { escapeAttr, escapeHtml, sendEmail } from './email';
@@ -125,6 +126,12 @@ export async function sendBuyerThankYou(env: Env, payment: PaidPayment, now: Dat
     await env.DB.prepare(`DELETE FROM buyer_emails WHERE order_id = ?`).bind(orderId).run();
     throw new Error(`buyer thank-you email failed: ${result.error ?? 'send_failed'}`);
   }
+  // A thank-you sent on Square's retry, after a failed one: the gift may have gone out
+  // meanwhile, when there was no buyer to tell, and nothing delivers it again. Tell them now.
+  if (kind === 'gift') {
+    const delivered = await env.DB.prepare(`SELECT 1 FROM gift_card_activations WHERE square_order_id = ? AND status = 'active'`).bind(orderId).first();
+    if (delivered) await sendGiftDeliveredNote(env, orderId).catch((err) => logGiftDeliveredNoteFailure(orderId, err));
+  }
 }
 
 /** "Hello Jordan, thank you for your purchase." or, with no name, "Hello, thank you for your purchase." */
@@ -162,31 +169,86 @@ function thankYouEmail(c: ThankYouContent): { subject: string; html: string; tex
   const greeting = greetingLine(c.buyerFirstName);
   const lines = expectationLines(c);
   const purchase = purchaseLine(c);
-  const p = 'font-family:Jost,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.55;color:#5a7a68;margin:0 0 14px;';
-  const html = `<!DOCTYPE html><html><head><link href="https://fonts.googleapis.com/css2?family=Jost&family=Playfair+Display:ital@0;1&display=swap" rel="stylesheet"></head>
-  <body style="font-family:Jost,Helvetica,Arial,sans-serif;color:#5a7a68;background:#F5F0E8;padding:40px;">
-    <table style="max-width:560px;margin:0 auto;background:#fefdfb;border-radius:12px;padding:32px;border:1px solid #b8d4c4;">
-      <tr><td>
-        <h1 style="font-family:'Playfair Display',Georgia,serif;font-size:24px;margin:0 0 16px;color:#2c4a38;">${escapeHtml(THANK_YOU_SUBJECT)}</h1>
-        <p style="${p}">${escapeHtml(greeting)}</p>
+  const p = P_STYLE;
+  const html = buyerEmailHtml(THANK_YOU_SUBJECT, `<p style="${p}">${escapeHtml(greeting)}</p>
         ${lines.map((l) => `<p style="${p}">${escapeHtml(l)}</p>`).join('\n        ')}
         <p style="${p}"><strong style="color:#2c4a38;">${escapeHtml(purchase)}</strong></p>
         <p style="font-family:Jost,Helvetica,Arial,sans-serif;font-size:13px;color:#8aa898;margin:8px 0;">Order reference: ${escapeHtml(c.orderId)}</p>
-        ${c.receiptUrl ? `<p style="font-family:Jost,Helvetica,Arial,sans-serif;font-size:13px;margin:8px 0;"><a href="${escapeAttr(c.receiptUrl)}" style="color:#5C8B6E;">View your Square receipt</a></p>` : ''}
-        <hr style="border:none;border-top:1px solid #b8d4c4;margin:24px 0;">
-        <p style="font-family:'Playfair Display',Georgia,serif;font-size:15px;color:#2c4a38;font-style:italic;margin:0;">With love,<br>From Our Hand To Yours</p>
-      </td></tr>
-    </table>
-  </body></html>`;
+        ${c.receiptUrl ? `<p style="font-family:Jost,Helvetica,Arial,sans-serif;font-size:13px;margin:8px 0;"><a href="${escapeAttr(c.receiptUrl)}" style="color:#5C8B6E;">View your Square receipt</a></p>` : ''}`);
   const text = [
     greeting,
     ...lines,
     purchase,
     `Order reference: ${c.orderId}`,
     ...(c.receiptUrl ? [`Square receipt: ${c.receiptUrl}`] : []),
-    'With love,\nFrom Our Hand To Yours',
+    SIGN_OFF_TEXT,
   ].join('\n\n');
   return { subject: THANK_YOU_SUBJECT, html, text };
+}
+
+const P_STYLE = 'font-family:Jost,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.55;color:#5a7a68;margin:0 0 14px;';
+const SIGN_OFF_TEXT = 'With love,\nFrom Our Hand To Yours';
+
+/** The buyer emails' shell: Playfair heading, Jost body, cream background, italic sign-off, no marketing footer. */
+function buyerEmailHtml(heading: string, body: string): string {
+  return `<!DOCTYPE html><html><head><link href="https://fonts.googleapis.com/css2?family=Jost&family=Playfair+Display:ital@0;1&display=swap" rel="stylesheet"></head>
+  <body style="font-family:Jost,Helvetica,Arial,sans-serif;color:#5a7a68;background:#F5F0E8;padding:40px;">
+    <table style="max-width:560px;margin:0 auto;background:#fefdfb;border-radius:12px;padding:32px;border:1px solid #b8d4c4;">
+      <tr><td>
+        <h1 style="font-family:'Playfair Display',Georgia,serif;font-size:24px;margin:0 0 16px;color:#2c4a38;">${escapeHtml(heading)}</h1>
+        ${body}
+        <hr style="border:none;border-top:1px solid #b8d4c4;margin:24px 0;">
+        <p style="font-family:'Playfair Display',Georgia,serif;font-size:15px;color:#2c4a38;font-style:italic;margin:0;">With love,<br>From Our Hand To Yours</p>
+      </td></tr>
+    </table>
+  </body></html>`;
+}
+
+/**
+ * The buyer's second gift email, once the recipient's gift email is sent (src/lib/gift-delivery.ts
+ * deliverGift, at payment and in the cron). Sent to the buyer the thank-you stored in buyer_emails,
+ * once per order (claimed on delivered_note_sent_at). No thank-you sent (no buyer email, a buyer
+ * suppressed at payment, or a thank-you that failed, which sendBuyerThankYou's retry makes good):
+ * logged and skipped. A failed send throws, the claim kept as nothing tries it again; the caller logs it.
+ */
+export async function sendGiftDeliveredNote(env: Env, orderId: string): Promise<void> {
+  const row = await env.DB.prepare(`SELECT buyer_email, recipient_first_name FROM buyer_emails WHERE order_id = ?`)
+    .bind(orderId).first<{ buyer_email: string; recipient_first_name: string }>();
+  if (!row) {
+    safeLog('buyer_email.skipped', { reason: 'no_thank_you_sent', order_id: orderId, kind: 'gift_delivered' });
+    return;
+  }
+  const suppressed = await env.DB.prepare(`SELECT 1 FROM suppression_list WHERE email = ? LIMIT 1`).bind(row.buyer_email.toLowerCase()).first();
+  if (suppressed) {
+    safeLog('buyer_email.skipped', { reason: 'suppressed', order_id: orderId, kind: 'gift_delivered' });
+    return;
+  }
+  const claim = await env.DB.prepare(
+    `UPDATE buyer_emails SET delivered_note_sent_at = unixepoch()
+       WHERE order_id = ? AND delivered_note_sent_at IS NULL
+       RETURNING order_id`
+  ).bind(orderId).first<{ order_id: string }>();
+  if (!claim) return; // Already sent for this order.
+
+  const result = await sendEmail(env, { to: row.buyer_email, ...giftDeliveredEmail(row.recipient_first_name) });
+  if (!result.ok) throw new Error(`buyer gift-delivered email failed: ${result.error ?? 'send_failed'}`);
+}
+
+/** The callers' log for a note that threw: it never changes the gift's or the thank-you's outcome. */
+export function logGiftDeliveredNoteFailure(orderId: string, err: unknown): void {
+  safeLog('buyer_email.failed', { order_id: orderId, kind: 'gift_delivered', error: err instanceof Error ? err.message : String(err) });
+}
+
+/** "Bea has received your gift" / "Bea has received the gift card email."; "Your recipient" with no name. */
+function giftDeliveredEmail(recipientFirstName: string): { subject: string; html: string; text: string } {
+  const who = recipientFirstName || 'Your recipient';
+  const subject = `${who} has received your gift`;
+  const line = `${who} has received the gift card email.`;
+  return {
+    subject,
+    html: buyerEmailHtml(subject, `<p style="${P_STYLE}">${escapeHtml(line)}</p>`),
+    text: [line, SIGN_OFF_TEXT].join('\n\n'),
+  };
 }
 
 /** A parseDeliverOn date, 2027-01-15, as "January 15, 2027". */

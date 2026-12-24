@@ -8,9 +8,11 @@
  * date, an unreadable date, today or a past date is sent at payment. A recipient
  * email that fails is stored as 'scheduled' again, so the next daily run retries it,
  * until two days after its date, when it ends 'failed' and the studio is told to send it by hand.
+ * Once a recipient email is sent, the buyer gets their "has received your gift" note (src/lib/buyer-emails.ts).
  */
 import { STUDIO_EMAIL } from './admin';
 import { sendStudioAlert, squareOrderUrl } from './alerts';
+import { logGiftDeliveredNoteFailure, sendGiftDeliveredNote } from './buyer-emails';
 import { escapeHtml, sendEmail } from './email';
 import { formatMoneyCents } from './money';
 import { safeLog } from './redact';
@@ -151,6 +153,8 @@ async function deliverGift(env: Env, row: GiftRow, today: string): Promise<'sent
     await env.DB.prepare(
       `UPDATE gift_card_activations SET status = 'active', activated_at = unixepoch() WHERE square_order_id = ?`
     ).bind(row.square_order_id).run().catch(() => undefined);
+    // The buyer's "<Recipient> has received your gift", once per order; its failure never changes this outcome.
+    await sendGiftDeliveredNote(env, row.square_order_id).catch((err) => logGiftDeliveredNoteFailure(row.square_order_id, err));
     return 'sent';
   }
   safeLog('gift_email.failed', { order_id: row.square_order_id, error: result.error ?? 'send_failed' });

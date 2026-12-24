@@ -175,6 +175,13 @@ async function handlePaymentEvent(env: Env, event: SquareWebhookEvent): Promise<
     // Activate any gift cards in this order (idempotent).
     await activateGiftCardsForOrder(env, payment.order_id, payment.id ?? '');
 
+    // The buyer's "Thank you for your purchase" for a gift, set or custom order, once per
+    // order (src/lib/buyer-emails.ts). Before the gift send, as the gift's "has received your
+    // gift" note goes to the buyer a sent thank-you stores; a failed send is thrown at the end,
+    // so Square retries it (and that retry sends the note) without holding back the recipient's gift.
+    const thankYouError = await sendBuyerThankYou(env, { ...payment, order_id: payment.order_id }, new Date())
+      .then(() => null, (err: unknown) => err);
+
     // Subscription-style gift purchases (Gift a Set / Gift a Subscription) leave
     // metadata on the order; store the gift and email the recipient now, or on the
     // chosen date through the daily cron (src/lib/gift-delivery.ts).
@@ -199,9 +206,7 @@ async function handlePaymentEvent(env: Env, event: SquareWebhookEvent): Promise<
       );
     }
 
-    // The buyer's "Thank you for your purchase" for a gift, set or custom order, once per
-    // order (src/lib/buyer-emails.ts). Last, as a failed send throws so Square retries.
-    await sendBuyerThankYou(env, { ...payment, order_id: payment.order_id }, new Date());
+    if (thankYouError) throw thankYouError;
   }
 }
 
