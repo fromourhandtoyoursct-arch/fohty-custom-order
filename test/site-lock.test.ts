@@ -6,6 +6,7 @@
 import '../scripts/ts-hooks.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { memoryKv } from './helpers/memory-kv.ts';
 
 const { default: worker } = await import('../src/index.ts');
 const { isSiteLocked } = await import('../src/middleware/site-lock.ts');
@@ -15,20 +16,6 @@ const ctx = { waitUntil() {}, passThroughOnException() {}, props: {} } as unknow
 const HEADING = '<h1 class="lock-title">We are getting ready.</h1>';
 const LINE = '<p class="lock-line">Fresh sets are being made by hand. Back soon.</p>';
 const SIGNOFF = '<p class="lock-signoff">With love, From Our Hand To Yours</p>';
-
-function memoryKv(init: Record<string, string> = {}) {
-  const data = new Map(Object.entries(init));
-  return {
-    data,
-    // Workers KV throws on a key over 512 bytes; the stub does too.
-    get: async (k: string) => {
-      if (new TextEncoder().encode(k).length > 512) throw new Error(`KV GET failed: key too long (${k.length})`);
-      return data.get(k) ?? null;
-    },
-    put: async (k: string, v: string) => { data.set(k, v); },
-    delete: async (k: string) => { data.delete(k); },
-  };
-}
 
 function site(kvInit: Record<string, string>) {
   const kv = memoryKv(kvInit);
@@ -69,8 +56,8 @@ test('locked: /health and the webhook routes answer as when open', async () => {
   assert.equal((await fetch('/webhooks/square')).status, 404);
 });
 
-// Catches a lock that stops the cron jobs (abandoned-cart sweep here).
-test('locked: the hourly cron still runs its sweep', async () => {
+// Catches a lock that stops the cron jobs (abandoned-cart and unpaid-gift sweeps here).
+test('locked: the hourly cron still runs its sweeps', async () => {
   const sql: string[] = [];
   const db = { prepare: (q: string) => { sql.push(q); return { bind: () => ({ all: async () => ({ results: [] }) }) }; } };
   const kv = memoryKv({ 'site:locked': '1' });
@@ -84,8 +71,9 @@ test('locked: the hourly cron still runs its sweep', async () => {
   } finally {
     console.log = log;
   }
-  assert.equal(jobs.length, 1);
+  assert.equal(jobs.length, 2);
   assert.ok(sql.some((q) => q.includes('FROM carts')), 'the abandoned-cart query did not run');
+  assert.ok(sql.some((q) => q.includes('FROM gift_purchases')), 'the unpaid-gift query did not run');
 });
 
 // Catches a bypass that takes a wrong key, or a cookie that does not open the real site.

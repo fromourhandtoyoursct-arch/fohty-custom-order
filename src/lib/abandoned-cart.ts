@@ -15,9 +15,12 @@
  *      Send Resend reminder with /cart/recover/:token link; mark email_sent_at.
  *   3. Recovery: GET /cart/recover/:token sets `__Host-cart` cookie to the abandoned
  *      cart_id and 303 redirects to /cart; marks recovered_at.
+ *
+ * Unpaid gifts (sweepUnpaidGifts, same hourly cron and delay): the buyer of a gift still
+ * 'link_created' gets one reminder with the Square pay link and the same unsubscribe link.
  */
 import { randomToken, sha256Base64Url } from './crypto';
-import { sendEmail } from './email';
+import { escapeAttr, escapeHtml, sendEmail } from './email';
 import { hydrateCartForDisplay, loadCart } from './cart';
 import { formatMoneyCents } from './money';
 import type { Env } from '../types';
@@ -87,7 +90,7 @@ export async function sweepAbandonedCarts(env: Env): Promise<{ scanned: number; 
     ).bind(cart.id).first();
     if (!claim) continue;
 
-    const token = await issueRecoveryToken(env, cart.id);
+    const token = await issueRecoveryToken(env, { cart_id: cart.id });
     const recoveryUrl = `${env.SITE_ORIGIN}/cart/recover/${token}`;
     const subj = 'Did you forget something?';
     const total = formatMoneyCents(cart.subtotal_cents);
@@ -111,14 +114,85 @@ export async function sweepAbandonedCarts(env: Env): Promise<{ scanned: number; 
   return { scanned: list.length, sent, suppressed: 0 };
 }
 
+interface UnpaidGiftRow {
+  id: string;
+  sender_email: string;
+  recipient_name: string;
+  amount_cents: number;
+  payment_link_url: string;
+}
+
+export const GIFT_REMINDER_SUBJECT = 'You left your gift in the bag';
+
+/** The one reminder to the buyer of a gift left unpaid (never to the recipient). */
+export function giftReminderEmail(gift: UnpaidGiftRow, unsubscribeUrl: string): { subject: string; html: string; text: string } {
+  const firstName = gift.recipient_name.trim().split(/\s+/)[0] ?? '';
+  const amount = formatMoneyCents(gift.amount_cents);
+  const html = `<!DOCTYPE html><html><body style="font-family:Helvetica,Arial,sans-serif;color:#2c4a38;background:#F5F0E8;padding:40px;">
+      <table style="max-width:520px;margin:0 auto;background:#fefdfb;border-radius:12px;padding:32px;border:1px solid #b8d4c4;">
+        <tr><td>
+          <h1 style="font-family:Georgia,serif;font-size:24px;margin:0 0 16px;color:#2c4a38;">${GIFT_REMINDER_SUBJECT}</h1>
+          <p style="font-size:15px;line-height:1.55;">Your gift for ${escapeHtml(firstName)} is still waiting. Finish whenever you're ready and we'll take it from there.</p>
+          <p style="font-size:15px;"><strong>Gift amount:</strong> ${amount}</p>
+          <p style="text-align:center;margin:28px 0;">
+            <a href="${escapeAttr(gift.payment_link_url)}" style="display:inline-block;background:#96c8aa;color:#fefdfb;padding:14px 28px;border-radius:6px;text-decoration:none;font-weight:500;">Finish my gift</a>
+          </p>
+          <p style="font-size:15px;line-height:1.55;">With love, From Our Hand To Yours</p>
+          <p style="font-size:12px;color:#8aa898;margin-top:32px;">Don't want these emails? <a href="${escapeAttr(unsubscribeUrl)}" style="color:#96c8aa;">Unsubscribe</a>.</p>
+        </td></tr>
+      </table>
+    </body></html>`;
+  const text = `Your gift for ${firstName} is still waiting. Gift amount: ${amount}. Finish it here: ${gift.payment_link_url}\n\nWith love, From Our Hand To Yours\n\nUnsubscribe: ${unsubscribeUrl}`;
+  return { subject: GIFT_REMINDER_SUBJECT, html, text };
+}
+
 /**
- * Recovery token: random nonce, hashed and stored in KV cache with the cart_id.
- * Single-use, 7 day TTL.
+ * Cron: run hourly with the cart sweep, same delay. Sends the buyer one reminder for each
+ * gift still 'link_created' (src/lib/gift-purchases.ts) ABANDON_AFTER_SEC after it started.
  */
-async function issueRecoveryToken(env: Env, cartId: string): Promise<string> {
+export async function sweepUnpaidGifts(env: Env, now: Date): Promise<{ scanned: number; sent: number; failed: number }> {
+  const threshold = Math.floor(now.getTime() / 1000) - ABANDON_AFTER_SEC;
+  const rows = await env.DB.prepare(
+    `SELECT g.id, g.sender_email, g.recipient_name, g.amount_cents, g.payment_link_url
+       FROM gift_purchases g
+       WHERE g.status = 'link_created'
+         AND g.reminder_sent_at IS NULL
+         AND g.created_at < ?
+         AND NOT EXISTS (SELECT 1 FROM suppression_list s WHERE s.email = lower(g.sender_email))
+       ORDER BY g.created_at ASC
+       LIMIT 50`
+  ).bind(threshold).all<UnpaidGiftRow>();
+  const list = rows.results ?? [];
+  let sent = 0;
+  let failed = 0;
+  for (const gift of list) {
+    // Claim FIRST, as the cart sweep does; the status check skips a gift the webhook paid since the SELECT.
+    const claim = await env.DB.prepare(
+      `UPDATE gift_purchases SET reminder_sent_at = unixepoch()
+         WHERE id = ? AND status = 'link_created' AND reminder_sent_at IS NULL
+         RETURNING id`
+    ).bind(gift.id).first();
+    if (!claim) continue;
+
+    const token = await issueRecoveryToken(env, { gift_id: gift.id });
+    const mail = giftReminderEmail(gift, `${env.SITE_ORIGIN}/unsubscribe/${token}`);
+    const res = await sendEmail(env, { to: gift.sender_email, ...mail });
+    if (res.ok) sent += 1;
+    else failed += 1;
+  }
+  return { scanned: list.length, sent, failed };
+}
+
+/**
+ * Recovery token: random nonce, hashed and stored in KV cache with the cart_id (cart
+ * reminder) or gift_id (gift reminder, unsubscribe only). 7 day TTL. Cart recovery uses it
+ * once (consumeRecoveryToken deletes it); the unsubscribe link does not delete it, so it
+ * works again until the TTL ends.
+ */
+async function issueRecoveryToken(env: Env, ref: { cart_id: string } | { gift_id: string }): Promise<string> {
   const token = randomToken(24);
   const tokenHash = await sha256Base64Url(token);
-  await env.CACHE.put(`recover:${tokenHash}`, JSON.stringify({ cart_id: cartId, issued_at: Date.now() }), {
+  await env.CACHE.put(`recover:${tokenHash}`, JSON.stringify({ ...ref, issued_at: Date.now() }), {
     expirationTtl: RECOVERY_TOKEN_TTL_SEC,
   });
   return token;
@@ -136,19 +210,24 @@ export async function consumeRecoveryToken(env: Env, token: string): Promise<{ c
   return { cartId: data.cart_id };
 }
 
-/** Add email to suppression list and consume the unsub token. */
+/** Add the cart's or gift buyer's email to the suppression list; the token stays in KV (a repeat changes nothing). */
 export async function consumeUnsubscribeToken(env: Env, token: string): Promise<{ email: string } | null> {
   if (!/^[A-Za-z0-9_-]{16,128}$/.test(token)) return null;
   const tokenHash = await sha256Base64Url(token);
   const raw = await env.CACHE.get(`recover:${tokenHash}`, { type: 'json' });
   if (!raw) return null;
-  const data = raw as { cart_id?: string };
-  if (typeof data.cart_id !== 'string') return null;
-  const cart = await env.DB.prepare(`SELECT email FROM carts WHERE id = ?`).bind(data.cart_id).first<{ email: string | null }>();
-  if (!cart?.email) return null;
+  const data = raw as { cart_id?: string; gift_id?: string };
+  let email: string | null | undefined;
+  if (typeof data.cart_id === 'string') {
+    email = (await env.DB.prepare(`SELECT email FROM carts WHERE id = ?`).bind(data.cart_id).first<{ email: string | null }>())?.email;
+  } else if (typeof data.gift_id === 'string') {
+    // Gift reminder (sweepUnpaidGifts): the buyer's email as typed, lowercased like the cart's.
+    email = (await env.DB.prepare(`SELECT lower(sender_email) AS email FROM gift_purchases WHERE id = ?`).bind(data.gift_id).first<{ email: string }>())?.email;
+  }
+  if (!email) return null;
   await env.DB.prepare(
     `INSERT INTO suppression_list (email, reason) VALUES (?, 'unsubscribe')
        ON CONFLICT(email) DO NOTHING`
-  ).bind(cart.email).run();
-  return { email: cart.email };
+  ).bind(email).run();
+  return { email };
 }
