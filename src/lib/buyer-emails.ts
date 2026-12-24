@@ -9,11 +9,12 @@
  * Quiz plans have their own confirmation (src/lib/style-quiz-orders.ts); other orders get none.
  * The order id is claimed in buyer_emails (migrations/0008_buyer_emails.sql) before sending,
  * so repeated payment events send nothing more. Transactional: no marketing footer.
- * For gifts, sendGiftDeliveredNote tells the same buyer once the recipient's gift email is sent.
+ * For gifts, and set orders marked as a gift (#25), sendGiftDeliveredNote tells the same buyer once the
+ * recipient's gift email is sent.
  */
 import { alertFirstName } from './alerts';
 import { escapeAttr, escapeHtml, sendEmail } from './email';
-import { parseDeliverOn } from './gift-delivery';
+import { firstWord, parseDeliverOn } from './gift-delivery';
 import { formatMoneyCents } from './money';
 import { safeLog } from './redact';
 import { squareFetch, SquareApiError } from './square';
@@ -128,7 +129,8 @@ export async function sendBuyerThankYou(env: Env, payment: PaidPayment, now: Dat
   }
   // A thank-you sent on Square's retry, after a failed one: the gift may have gone out
   // meanwhile, when there was no buyer to tell, and nothing delivers it again. Tell them now.
-  if (kind === 'gift') {
+  // A shop order marked as a gift (#25, gift_kind gift_order) is kind 'set' here.
+  if (kind === 'gift' || kind === 'set') {
     const delivered = await env.DB.prepare(`SELECT 1 FROM gift_card_activations WHERE square_order_id = ? AND status = 'active'`).bind(orderId).first();
     if (delivered) await sendGiftDeliveredNote(env, orderId).catch((err) => logGiftDeliveredNoteFailure(orderId, err));
   }
@@ -215,8 +217,12 @@ export function buyerEmailHtml(heading: string, body: string): string {
  * logged and skipped. A failed send throws, the claim kept as nothing tries it again; the caller logs it.
  */
 export async function sendGiftDeliveredNote(env: Env, orderId: string): Promise<void> {
-  const row = await env.DB.prepare(`SELECT buyer_email, recipient_first_name FROM buyer_emails WHERE order_id = ?`)
-    .bind(orderId).first<{ buyer_email: string; recipient_first_name: string }>();
+  // A gift order's thank-you is a set order's, which stores no recipient: its name is on the gift row.
+  const row = await env.DB.prepare(
+    `SELECT b.buyer_email, b.recipient_first_name, g.gift_kind, g.recipient_name
+       FROM buyer_emails b LEFT JOIN gift_card_activations g ON g.square_order_id = b.order_id
+       WHERE b.order_id = ?`
+  ).bind(orderId).first<{ buyer_email: string; recipient_first_name: string; gift_kind: string | null; recipient_name: string | null }>();
   if (!row) {
     safeLog('buyer_email.skipped', { reason: 'no_thank_you_sent', order_id: orderId, kind: 'gift_delivered' });
     return;
@@ -233,7 +239,9 @@ export async function sendGiftDeliveredNote(env: Env, orderId: string): Promise<
   ).bind(orderId).first<{ order_id: string }>();
   if (!claim) return; // Already sent for this order.
 
-  const result = await sendEmail(env, { to: row.buyer_email, ...giftDeliveredEmail(row.recipient_first_name) });
+  const giftOrder = row.gift_kind === 'gift_order';
+  const recipientFirstName = giftOrder ? firstWord(row.recipient_name ?? '') : row.recipient_first_name;
+  const result = await sendEmail(env, { to: row.buyer_email, ...giftDeliveredEmail(recipientFirstName, giftOrder) });
   if (!result.ok) throw new Error(`buyer gift-delivered email failed: ${result.error ?? 'send_failed'}`);
 }
 
@@ -242,11 +250,14 @@ export function logGiftDeliveredNoteFailure(orderId: string, err: unknown): void
   safeLog('buyer_email.failed', { order_id: orderId, kind: 'gift_delivered', error: err instanceof Error ? err.message : String(err) });
 }
 
-/** "Bea has received your gift" / "Bea has received the gift card email."; "Your recipient" with no name. */
-function giftDeliveredEmail(recipientFirstName: string): { subject: string; html: string; text: string } {
+/**
+ * "Bea has received your gift" / "Bea has received the gift card email." (a gift order, #25:
+ * "Bea has received your gift email."); "Your recipient" with no name.
+ */
+function giftDeliveredEmail(recipientFirstName: string, giftOrder: boolean): { subject: string; html: string; text: string } {
   const who = recipientFirstName || 'Your recipient';
   const subject = `${who} has received your gift`;
-  const line = `${who} has received the gift card email.`;
+  const line = giftOrder ? `${who} has received your gift email.` : `${who} has received the gift card email.`;
   return {
     subject,
     html: buyerEmailHtml(subject, `<p style="${P_STYLE}">${escapeHtml(line)}</p>`),

@@ -1,5 +1,5 @@
 /**
- * Gift a Set / Gift a Subscription recipient emails.
+ * Gift a Set / Gift a Subscription / gift order recipient emails.
  *
  * At payment (Square webhook) `sendGiftForOrder` stores the gift in
  * gift_card_activations. A gift whose chosen date is after today (Eastern time)
@@ -14,10 +14,16 @@
  * (`ensureGiftCard`) at payment, and the recipient email carries its number. A card
  * Square refuses is tried again at delivery under the same retry rule; with no card,
  * no recipient email goes out and the studio is told.
+ *
+ * Gift order (#25): a shop bag marked "This is a gift" (order metadata fothy_gift "1"). Its
+ * details are the copy frozen with the checkout attempt (src/lib/cart-gift.ts loadAttemptGift,
+ * found through fothy_attempt_id), stored with gift_kind 'gift_order'. No gift card is made;
+ * the recipient email names no set and no price, and a recipient on the suppression list gets none.
  */
 import { STUDIO_EMAIL } from './admin';
 import { sendStudioAlert, squareOrderUrl } from './alerts';
 import { P_STYLE, SIGN_OFF_TEXT, buyerEmailHtml, logGiftDeliveredNoteFailure, sendGiftDeliveredNote } from './buyer-emails';
+import { loadAttemptGift } from './cart-gift';
 import { escapeHtml, sendEmail } from './email';
 import { formatMoneyCents } from './money';
 import { safeLog } from './redact';
@@ -27,7 +33,7 @@ import type { Env } from '../types';
 
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 
-type GiftKind = 'gift_set' | 'gift_subscription';
+type GiftKind = 'gift_set' | 'gift_subscription' | 'gift_order';
 
 interface GiftRow {
   square_order_id: string;
@@ -45,6 +51,7 @@ interface GiftRow {
 interface SquareOrder {
   id?: string;
   metadata?: Record<string, string>;
+  total_money?: { amount?: number };
   line_items?: Array<{ name?: string; base_price_money?: { amount?: number } }>;
   tenders?: Array<{ type?: string; payment_id?: string; card_details?: { card?: { fingerprint?: string } } }>;
 }
@@ -59,9 +66,12 @@ interface SquareGiftCard {
   state?: string;
 }
 
-/** What delivering a gift did; cardFailed when no gift card could be made, so no recipient email was tried. */
+/**
+ * What delivering a gift did; cardFailed when no gift card could be made, so no recipient email was tried;
+ * 'suppressed' when a gift order's recipient is on the suppression list, so none is sent or retried.
+ */
 interface Delivery {
-  outcome: 'sent' | 'retry' | 'failed';
+  outcome: 'sent' | 'retry' | 'failed' | 'suppressed';
   cardFailed?: true;
 }
 
@@ -80,15 +90,35 @@ export async function sendGiftForOrder(env: Env, orderId: string, now: Date): Pr
   const resp = await squareFetch<SquareOrderMetadataPayload>(env, `/v2/orders/${encodeURIComponent(orderId)}`).catch(() => null);
   const order = resp?.order;
   const meta = order?.metadata ?? {};
-  const kind = meta['fothy_kind'];
-  if (kind !== 'gift_set' && kind !== 'gift_subscription') return;
+  let kind: GiftKind;
+  let gift: { recipient_email: string; recipient_name: string; sender_name: string; gift_message: string; deliver_on: string | null };
+  let amount: number;
+  if (meta['fothy_kind'] === 'gift_set' || meta['fothy_kind'] === 'gift_subscription') {
+    kind = meta['fothy_kind'];
+    gift = {
+      recipient_email: meta['gift_recipient_email'] ?? '', recipient_name: meta['gift_recipient_name'] ?? '',
+      sender_name: meta['gift_sender_name'] ?? '', gift_message: meta['gift_message'] ?? '', deliver_on: meta['gift_deliver_on'] ?? '',
+    };
+    amount = order?.line_items?.[0]?.base_price_money?.amount ?? 0;
+  } else if (meta['fothy_gift'] === '1') {
+    // A shop bag marked as a gift: its details are the copy frozen with the checkout attempt.
+    const frozen = meta['fothy_attempt_id'] ? await loadAttemptGift(env.DB, meta['fothy_attempt_id']) : null;
+    if (!frozen) {
+      safeLog('webhook.gift_email.skipped', { reason: 'no_gift_details', order_id: orderId });
+      return;
+    }
+    kind = 'gift_order';
+    gift = frozen;
+    amount = order?.total_money?.amount ?? 0;
+  } else {
+    return;
+  }
 
-  const recipientEmail = (meta['gift_recipient_email'] ?? '').trim().toLowerCase();
-  const recipientName = (meta['gift_recipient_name'] ?? '').slice(0, 120);
-  const senderName = (meta['gift_sender_name'] ?? '').slice(0, 120);
-  const giftMessage = (meta['gift_message'] ?? '').slice(0, 500);
-  const deliverOn = parseDeliverOn((meta['gift_deliver_on'] ?? '').slice(0, 20));
-  const amount = order?.line_items?.[0]?.base_price_money?.amount ?? 0;
+  const recipientEmail = gift.recipient_email.trim().toLowerCase();
+  const recipientName = gift.recipient_name.slice(0, 120);
+  const senderName = gift.sender_name.slice(0, 120);
+  const giftMessage = gift.gift_message.slice(0, 500);
+  const deliverOn = parseDeliverOn((gift.deliver_on ?? '').slice(0, 20));
 
   if (!EMAIL_RE.test(recipientEmail)) {
     safeLog('webhook.gift_email.skipped', { reason: 'invalid_recipient', order_id: orderId });
@@ -122,6 +152,7 @@ export async function sendGiftForOrder(env: Env, orderId: string, now: Date): Pr
     ? `Recipient email will be sent on ${escapeHtml(deliverOn ?? '')}.${cardMissing ? ' The gift card could not be made yet (see the separate email).' : ''}`
     : delivery.outcome === 'sent' ? 'Recipient email was just sent.'
     : delivery.cardFailed ? 'No recipient email went out: the gift card could not be made (see the separate email).'
+    : delivery.outcome === 'suppressed' ? 'No recipient email went out: the recipient is on the suppression list.'
     : `Recipient email failed to send. ${retryNote(delivery.outcome)}`;
 
   await sendEmail(env, {
@@ -130,6 +161,8 @@ export async function sendGiftForOrder(env: Env, orderId: string, now: Date): Pr
     html: `<p>Square order <code>${escapeHtml(orderId)}</code> has been paid. ${recipientNote}</p>
            <p>From: ${escapeHtml(senderName)}<br>To: ${escapeHtml(recipientName)} &lt;${escapeHtml(recipientEmail)}&gt;<br>Amount: ${formatMoneyCents(amount)}${deliverOn ? `<br>Deliver on: ${escapeHtml(deliverOn)}` : ''}</p>`,
   }).catch(() => undefined);
+  // A gift order is a shop order, which already has its "Paid order" phone alert (src/routes/webhooks-square.ts).
+  if (kind === 'gift_order') return;
   // Phone alert beside the studio email: the gift type and amount only, no names.
   await sendStudioAlert(env, {
     title: 'Gift bought',
@@ -161,6 +194,7 @@ export async function sendDueGifts(env: Env, now: Date): Promise<{ due: number; 
       continue;
     }
     if (cardFailed) continue; // deliverGift told the studio the card could not be made.
+    if (outcome === 'suppressed') continue; // Not a failure: the recipient asked for no emails.
     await sendEmail(env, {
       to: STUDIO_EMAIL,
       subject: `Gift email failed: ${kindLabel(row.gift_kind)} for ${row.recipient_name || row.recipient_email}`,
@@ -179,12 +213,21 @@ const RETRY_DAYS = 2;
  * after its date, when it ends 'failed' and is not tried again. An undated gift gets
  * `today` as its date so the cron's `deliver_on <= today` selects it. A Gift a Set with no
  * gift card yet tries to make it first; with none made, no email is tried, the row takes the
- * same retry rule and the studio is told.
+ * same retry rule and the studio is told. A gift order makes no card; a recipient of one on the
+ * suppression list gets nothing, and its row ends 'suppressed', so no run tries it again.
  */
 async function deliverGift(env: Env, row: GiftRow, today: string, order?: SquareOrder): Promise<Delivery> {
   let mail: { subject: string; html: string; text?: string };
   if (row.gift_kind === 'gift_subscription') {
     mail = { subject: giftSubject(row), html: giftEmailHtml(row) };
+  } else if (row.gift_kind === 'gift_order') {
+    const suppressed = await env.DB.prepare(`SELECT 1 FROM suppression_list WHERE email = ? LIMIT 1`).bind(row.recipient_email).first();
+    if (suppressed) {
+      await env.DB.prepare(`UPDATE gift_card_activations SET status = 'suppressed' WHERE square_order_id = ?`).bind(row.square_order_id).run();
+      safeLog('gift_email.skipped', { reason: 'suppressed', order_id: row.square_order_id });
+      return { outcome: 'suppressed' };
+    }
+    mail = giftOrderEmail(row);
   } else {
     const gan = await ensureGiftCard(env, row, order).catch((err: unknown) => err instanceof Error ? err : new Error(String(err)));
     if (gan instanceof Error) {
@@ -304,7 +347,33 @@ function retryNote(outcome: 'retry' | 'failed'): string {
 }
 
 function kindLabel(kind: string | null): string {
-  return kind === 'gift_subscription' ? 'Subscription' : 'Set';
+  return kind === 'gift_subscription' ? 'Subscription' : kind === 'gift_order' ? 'Order' : 'Set';
+}
+
+/** A name's first name: its first word as typed. */
+export function firstWord(name: string): string {
+  return name.trim().split(/\s+/)[0] ?? '';
+}
+
+/** The lines, the sign-off apart, as the site's email shell with no heading, and as text. */
+function recipientMail(subject: string, lines: string[]): { subject: string; html: string; text: string } {
+  return {
+    subject,
+    html: buyerEmailHtml('', lines.map((l) => `<p style="${P_STYLE}">${escapeHtml(l)}</p>`).join('\n        ')),
+    text: [...lines, SIGN_OFF_TEXT].join('\n\n'),
+  };
+}
+
+/**
+ * The gift order recipient email, in the owner's approved words of 2026-12-24 (#25): the only variable
+ * parts are the names and the message. It names no set, price or date, so the package stays a surprise.
+ */
+function giftOrderEmail(row: GiftRow): { subject: string; html: string; text: string } {
+  return recipientMail(`${row.sender_name} sent you a gift from From Our Hand To Yours`, [
+    `Hi ${firstWord(row.recipient_name)},`,
+    `${row.sender_name} sent you a gift from From Our Hand To Yours.`,
+    ...(row.gift_message.trim() ? [`${firstWord(row.sender_name)}'s message to you: "${row.gift_message}"`] : []),
+  ]);
 }
 
 /**
@@ -312,7 +381,6 @@ function kindLabel(kind: string | null): string {
  * variable parts are the names, the amount, the message and the gift card number. No other sentence.
  */
 function giftCardEmail(row: GiftRow, gan: string): { subject: string; html: string; text: string } {
-  const firstWord = (name: string) => name.trim().split(/\s+/)[0] ?? '';
   const amount = formatMoneyCents(row.amount_cents).replace(/\.00$/, '');
   const lines = [
     `Hi ${firstWord(row.recipient_name)},`,
@@ -320,11 +388,7 @@ function giftCardEmail(row: GiftRow, gan: string): { subject: string; html: stri
     ...(row.gift_message.trim() ? [`${firstWord(row.sender_name)}'s message to you: "${row.gift_message}"`] : []),
     `Your gift card number: ${gan}`,
   ];
-  return {
-    subject: `${row.sender_name} sent you a From Our Hand To Yours gift card`,
-    html: buyerEmailHtml('', lines.map((l) => `<p style="${P_STYLE}">${escapeHtml(l)}</p>`).join('\n        ')),
-    text: [...lines, SIGN_OFF_TEXT].join('\n\n'),
-  };
+  return recipientMail(`${row.sender_name} sent you a From Our Hand To Yours gift card`, lines);
 }
 
 function giftSubject(row: GiftRow): string {

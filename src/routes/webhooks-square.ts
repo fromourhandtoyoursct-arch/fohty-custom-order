@@ -183,8 +183,9 @@ async function handlePaymentEvent(env: Env, event: SquareWebhookEvent): Promise<
       .then(() => null, (err: unknown) => err);
 
     // Subscription-style gift purchases (Gift a Set / Gift a Subscription) leave
-    // metadata on the order; store the gift and email the recipient now, or on the
-    // chosen date through the daily cron (src/lib/gift-delivery.ts).
+    // metadata on the order, and a shop bag marked as a gift leaves fothy_gift (its details
+    // frozen with the checkout attempt); store the gift and email the recipient now, or on
+    // the chosen date through the daily cron (src/lib/gift-delivery.ts).
     await sendGiftForOrder(env, payment.order_id, new Date()).catch((err) =>
       safeLog('webhook.gift_email.failed', { order_id: payment.order_id, error: err instanceof Error ? err.message : String(err) })
     );
