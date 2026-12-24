@@ -17,7 +17,8 @@ const ctx = { waitUntil() {}, passThroughOnException() {}, props: {} } as unknow
 
 /** A visitor: a fixed CSRF cookie, so two pages differ only by what the route renders. */
 function visitor(db: D1Database, session?: string) {
-  const env = { DB: db, SITE_ORIGIN: 'https://shop.example.test', EMAIL_FROM_NAME: 'From Our Hand To Yours' };
+  // CACHE: an empty KV, so the lockdown switch (site:locked) reads as open.
+  const env = { DB: db, CACHE: { get: async () => null }, SITE_ORIGIN: 'https://shop.example.test', EMAIL_FROM_NAME: 'From Our Hand To Yours' };
   const cookie = `__Host-csrf=fixedcsrftoken${session ? `; __Host-session=${session}` : ''}`;
   return async (path: string) => {
     const res = await worker.fetch(new Request(`https://shop.example.test${path}`, { headers: { cookie } }), env as never, ctx);

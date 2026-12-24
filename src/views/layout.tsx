@@ -20,6 +20,21 @@ const NAV_LINKS = [
   { href: '/custom-order', label: 'Custom Order' },
 ];
 
+/** The brand fonts (Playfair Display, Jost, JetBrains Mono). */
+const FONTS_URL = 'https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400&family=Jost:wght@300;400;500;600&family=JetBrains+Mono:wght@400&display=swap';
+
+/** The head tags every page and the closed-site notice share: theme colour, fonts, stylesheet, icons. */
+export const BRAND_HEAD = html`<meta name="theme-color" content="#96c8aa">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="${FONTS_URL}">
+  <link rel="stylesheet" href="/global.css">
+  <link rel="icon" type="image/png" sizes="64x64" href="/assets/logo-64.png">
+  <link rel="apple-touch-icon" href="/assets/logo-256.png">`;
+
+/** The studio's live Instagram page: the footer and the closed-site notice. */
+export const INSTAGRAM_URL = 'https://www.instagram.com/fromourhandtoyours';
+
 /** True when `path` is the link's page or a page under it (/custom-order/thanks for /custom-order). */
 function isCurrent(path: string, href: string): boolean {
   return path === href || path.startsWith(`${href}/`);
@@ -47,14 +62,8 @@ export function Layout({ c, title, description, canonical, children }: LayoutPro
   <meta property="og:description" content="${desc}">
   <meta property="og:type" content="website">
   <meta property="og:url" content="${canon}">
-  <meta name="theme-color" content="#96c8aa">
   <meta name="csrf-token" content="${token}">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400&family=Jost:wght@300;400;500;600&family=JetBrains+Mono:wght@400&display=swap">
-  <link rel="stylesheet" href="/global.css">
-  <link rel="icon" type="image/png" sizes="64x64" href="/assets/logo-64.png">
-  <link rel="apple-touch-icon" href="/assets/logo-256.png">
+  ${BRAND_HEAD}
 </head>
 <body>
   <header class="header">
@@ -166,7 +175,7 @@ export function Layout({ c, title, description, canonical, children }: LayoutPro
       <p class="footer-tag">Mix. Match. Make it <em>uniquely yours.</em></p>
       <p class="footer-credential">Handcrafted by a Licensed Nail Technician</p>
       <div class="footer-social">
-        <a class="footer-icon" href="https://www.instagram.com/fromourhandtoyours" target="_blank" rel="noopener" aria-label="Instagram">
+        <a class="footer-icon" href="${INSTAGRAM_URL}" target="_blank" rel="noopener" aria-label="Instagram">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="3" width="18" height="18" rx="5"></rect>
             <circle cx="12" cy="12" r="4"></circle>

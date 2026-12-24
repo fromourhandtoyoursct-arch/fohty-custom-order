@@ -268,7 +268,9 @@ Background: #3d6b4f
   1. `npm run check:migrations` (exits non-zero while the live D1 has migrations to apply)
   2. If it lists pending migrations: `npm run migrate:remote`, then `npm run check:migrations` again until it exits zero
   3. `wrangler versions deploy`
-- Domain: fromourhandtoyours.com (active in Cloudflare; .store deprecated)
+- Lockdown (src/middleware/site-lock.ts; no deploy, takes effect within a minute):
+  - Lock: `wrangler kv key put site:locked 1 --binding CACHE --remote`
+  - Open: `wrangler kv key delete site:locked --binding CACHE --remote`- Domain: fromourhandtoyours.com (active in Cloudflare; .store deprecated)
 - Preview domain: fothy.fromourhandtoyours-ct.workers.dev
 
 ---
