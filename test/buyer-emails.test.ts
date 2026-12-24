@@ -46,6 +46,9 @@ before(() => {
       mails.push(mail);
       return Response.json({ id: 'e1' });
     }
+    // The Square gift card a paid Gift a Set makes (#24), so its recipient email goes out.
+    if (url.pathname === '/v2/gift-cards') return Response.json({ gift_card: { id: 'GC-1', gan: '7783000000000000', state: 'PENDING' } });
+    if (url.pathname === '/v2/gift-cards/activities') return Response.json({ gift_card_activity: { id: 'GCA-1' } });
     const id = decodeURIComponent(url.pathname.replace('/v2/orders/', ''));
     if (orderFailure[id]) return Response.json({ errors: [{ category: 'AUTHENTICATION_ERROR', code: 'UNAUTHORIZED' }] }, { status: orderFailure[id] });
     const order = orders[id];
@@ -79,6 +82,7 @@ function giftOrder(orderId: string, extra: Record<string, string> = {}) {
   orders[orderId] = {
     id: orderId, state: 'COMPLETED', total_money: { amount: 4500, currency: 'USD' },
     line_items: [{ name: 'Gift a Set', quantity: '1', base_price_money: { amount: 4500, currency: 'USD' } }],
+    tenders: [{ type: 'CARD', payment_id: `PAY-${orderId}`, card_details: { card: { fingerprint: 'sq-1-FP' } } }],
     metadata: {
       fothy_kind: 'gift_set', gift_sender_name: 'Jordan Rivera', gift_recipient_name: 'Bea Lopez',
       gift_recipient_email: 'bea@example.test', gift_deliver_on: '', gift_message: 'Enjoy', ...extra,
@@ -230,11 +234,11 @@ test('suppressed buyer: no thank-you is sent', async () => {
 
 // ---- #23 slice 2: the buyer's "<Recipient> has received your gift" note (src/lib/gift-delivery.ts deliverGift).
 
-/** A gift stored for the cron, due on its date, as sendGiftForOrder leaves a scheduled one. */
+/** A gift stored for the cron, due on its date, as sendGiftForOrder leaves a scheduled one (its gift card made at payment, #24). */
 function dueGift(orderId: string) {
   sql.prepare(
-    `INSERT INTO gift_card_activations (square_order_id, square_payment_id, recipient_email, recipient_name, sender_name, gift_message, amount_cents, status, deliver_on, gift_kind)
-       VALUES (?, '', 'bea@example.test', 'Bea Lopez', 'Jordan Rivera', 'Enjoy', 4500, 'scheduled', '2026-12-24', 'gift_set')`
+    `INSERT INTO gift_card_activations (square_order_id, square_payment_id, recipient_email, recipient_name, sender_name, gift_message, amount_cents, status, deliver_on, gift_kind, gift_card_id, gan)
+       VALUES (?, '', 'bea@example.test', 'Bea Lopez', 'Jordan Rivera', 'Enjoy', 4500, 'scheduled', '2026-12-24', 'gift_set', 'GC-1', '7783000000000000')`
   ).run(orderId);
 }
 const CRON_NOW = new Date('2026-12-24T13:00:00Z');

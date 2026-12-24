@@ -186,16 +186,19 @@ function thankYouEmail(c: ThankYouContent): { subject: string; html: string; tex
   return { subject: THANK_YOU_SUBJECT, html, text };
 }
 
-const P_STYLE = 'font-family:Jost,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.55;color:#5a7a68;margin:0 0 14px;';
-const SIGN_OFF_TEXT = 'With love,\nFrom Our Hand To Yours';
+export const P_STYLE = 'font-family:Jost,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.55;color:#5a7a68;margin:0 0 14px;';
+export const SIGN_OFF_TEXT = 'With love,\nFrom Our Hand To Yours';
 
-/** The buyer emails' shell: Playfair heading, Jost body, cream background, italic sign-off, no marketing footer. */
-function buyerEmailHtml(heading: string, body: string): string {
+/**
+ * The site emails' shell: Playfair heading, Jost body, cream background, italic sign-off, no marketing
+ * footer. An empty heading leaves the heading out (the gift card email, src/lib/gift-delivery.ts, has none).
+ */
+export function buyerEmailHtml(heading: string, body: string): string {
   return `<!DOCTYPE html><html><head><link href="https://fonts.googleapis.com/css2?family=Jost&family=Playfair+Display:ital@0;1&display=swap" rel="stylesheet"></head>
   <body style="font-family:Jost,Helvetica,Arial,sans-serif;color:#5a7a68;background:#F5F0E8;padding:40px;">
     <table style="max-width:560px;margin:0 auto;background:#fefdfb;border-radius:12px;padding:32px;border:1px solid #b8d4c4;">
       <tr><td>
-        <h1 style="font-family:'Playfair Display',Georgia,serif;font-size:24px;margin:0 0 16px;color:#2c4a38;">${escapeHtml(heading)}</h1>
+        ${heading ? `<h1 style="font-family:'Playfair Display',Georgia,serif;font-size:24px;margin:0 0 16px;color:#2c4a38;">${escapeHtml(heading)}</h1>` : ''}
         ${body}
         <hr style="border:none;border-top:1px solid #b8d4c4;margin:24px 0;">
         <p style="font-family:'Playfair Display',Georgia,serif;font-size:15px;color:#2c4a38;font-style:italic;margin:0;">With love,<br>From Our Hand To Yours</p>

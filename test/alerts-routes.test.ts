@@ -28,7 +28,7 @@ let releaseAlert = () => {};
 /** The order of "response" and "alert-done" in a held call. */
 let events: string[] = [];
 let mails: { to: string[]; subject: string }[] = [];
-/** Square GET replies by path. */
+/** Square replies by path (GET, and the gift card POSTs a paid Gift a Set makes, #24). */
 const square: Record<string, object> = {
   '/v2/orders/ORD1': { order: {
     id: 'ORD1', total_money: { amount: 5498, currency: 'USD' },
@@ -38,7 +38,10 @@ const square: Record<string, object> = {
   '/v2/orders/GIFT1': { order: {
     id: 'GIFT1', line_items: [{ base_price_money: { amount: 4500 } }],
     metadata: { fothy_kind: 'gift_set', gift_recipient_email: 'friend@example.test', gift_recipient_name: 'Friend Lopez', gift_sender_name: 'Ana Lopez', gift_message: 'Enjoy', gift_deliver_on: '' },
+    tenders: [{ type: 'CARD', payment_id: 'PAY2', card_details: { card: { fingerprint: 'sq-1-FP' } } }],
   } },
+  '/v2/gift-cards': { gift_card: { id: 'GC-1', gan: '7783000000000000', state: 'PENDING' } },
+  '/v2/gift-cards/activities': { gift_card_activity: { id: 'GCA-1' } },
   '/v2/customers/C1': { customer: { given_name: 'Bea', email_address: 'bea@example.test' } },
 };
 const PLAN_OBJECTS: Record<string, object[]> = {

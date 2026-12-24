@@ -9,10 +9,15 @@
  * email that fails is stored as 'scheduled' again, so the next daily run retries it,
  * until two days after its date, when it ends 'failed' and the studio is told to send it by hand.
  * Once a recipient email is sent, the buyer gets their "has received your gift" note (src/lib/buyer-emails.ts).
+ *
+ * Gift a Set (#24): the site makes one Square digital gift card for the amount paid
+ * (`ensureGiftCard`) at payment, and the recipient email carries its number. A card
+ * Square refuses is tried again at delivery under the same retry rule; with no card,
+ * no recipient email goes out and the studio is told.
  */
 import { STUDIO_EMAIL } from './admin';
 import { sendStudioAlert, squareOrderUrl } from './alerts';
-import { logGiftDeliveredNoteFailure, sendGiftDeliveredNote } from './buyer-emails';
+import { P_STYLE, SIGN_OFF_TEXT, buyerEmailHtml, logGiftDeliveredNoteFailure, sendGiftDeliveredNote } from './buyer-emails';
 import { escapeHtml, sendEmail } from './email';
 import { formatMoneyCents } from './money';
 import { safeLog } from './redact';
@@ -32,14 +37,32 @@ interface GiftRow {
   gift_message: string;
   amount_cents: number;
   gift_kind: string | null;
+  /** The Square gift card of a Gift a Set; gan is set only once the card is activated. */
+  gift_card_id: string | null;
+  gan: string | null;
+}
+
+interface SquareOrder {
+  id?: string;
+  metadata?: Record<string, string>;
+  line_items?: Array<{ name?: string; base_price_money?: { amount?: number } }>;
+  tenders?: Array<{ type?: string; payment_id?: string; card_details?: { card?: { fingerprint?: string } } }>;
 }
 
 interface SquareOrderMetadataPayload {
-  order?: {
-    id?: string;
-    metadata?: Record<string, string>;
-    line_items?: Array<{ name?: string; base_price_money?: { amount?: number } }>;
-  };
+  order?: SquareOrder;
+}
+
+interface SquareGiftCard {
+  id?: string;
+  gan?: string;
+  state?: string;
+}
+
+/** What delivering a gift did; cardFailed when no gift card could be made, so no recipient email was tried. */
+interface Delivery {
+  outcome: 'sent' | 'retry' | 'failed';
+  cardFailed?: true;
 }
 
 /** The date as YYYY-MM-DD when it is a real calendar day, else null (treated as no date). */
@@ -86,11 +109,20 @@ export async function sendGiftForOrder(env: Env, orderId: string, now: Date): Pr
   const row: GiftRow = {
     square_order_id: orderId, recipient_email: recipientEmail, recipient_name: recipientName,
     sender_name: senderName, gift_message: giftMessage, amount_cents: amount, gift_kind: kind,
+    gift_card_id: null, gan: null,
   };
-  const outcome = scheduled ? null : await deliverGift(env, row, easternDate(now));
-  const recipientNote = outcome === null
-    ? `Recipient email will be sent on ${escapeHtml(deliverOn ?? '')}.`
-    : outcome === 'sent' ? 'Recipient email was just sent.' : `Recipient email failed to send. ${retryNote(outcome)}`;
+  // A dated Gift a Set gets its card now, so a card Square refuses is known before its date.
+  const cardMissing = scheduled && kind === 'gift_set'
+    && await ensureGiftCard(env, row, order).then(() => false, async (err: unknown) => {
+      await sendCardFailedEmail(env, row, err, `No recipient email goes out until it is made: the daily gift run tries again on ${deliverOn}.`);
+      return true;
+    });
+  const delivery = scheduled ? null : await deliverGift(env, row, easternDate(now), order);
+  const recipientNote = delivery === null
+    ? `Recipient email will be sent on ${escapeHtml(deliverOn ?? '')}.${cardMissing ? ' The gift card could not be made yet (see the separate email).' : ''}`
+    : delivery.outcome === 'sent' ? 'Recipient email was just sent.'
+    : delivery.cardFailed ? 'No recipient email went out: the gift card could not be made (see the separate email).'
+    : `Recipient email failed to send. ${retryNote(delivery.outcome)}`;
 
   await sendEmail(env, {
     to: STUDIO_EMAIL,
@@ -119,15 +151,16 @@ export async function sendDueGifts(env: Env, now: Date): Promise<{ due: number; 
   const { results } = await env.DB.prepare(
     `UPDATE gift_card_activations SET status = 'sending'
        WHERE status = 'scheduled' AND deliver_on <= ?
-       RETURNING square_order_id, recipient_email, recipient_name, sender_name, gift_message, amount_cents, gift_kind`
+       RETURNING square_order_id, recipient_email, recipient_name, sender_name, gift_message, amount_cents, gift_kind, gift_card_id, gan`
   ).bind(today).all<GiftRow>();
   let sent = 0;
   for (const row of results ?? []) {
-    const outcome = await deliverGift(env, row, today);
+    const { outcome, cardFailed } = await deliverGift(env, row, today);
     if (outcome === 'sent') {
       sent++;
       continue;
     }
+    if (cardFailed) continue; // deliverGift told the studio the card could not be made.
     await sendEmail(env, {
       to: STUDIO_EMAIL,
       subject: `Gift email failed: ${kindLabel(row.gift_kind)} for ${row.recipient_name || row.recipient_email}`,
@@ -144,10 +177,24 @@ const RETRY_DAYS = 2;
  * Send the recipient email and record the outcome on the row. On failure the row goes
  * back to 'scheduled' so the next daily cron run tries again ('retry'), until RETRY_DAYS
  * after its date, when it ends 'failed' and is not tried again. An undated gift gets
- * `today` as its date so the cron's `deliver_on <= today` selects it.
+ * `today` as its date so the cron's `deliver_on <= today` selects it. A Gift a Set with no
+ * gift card yet tries to make it first; with none made, no email is tried, the row takes the
+ * same retry rule and the studio is told.
  */
-async function deliverGift(env: Env, row: GiftRow, today: string): Promise<'sent' | 'retry' | 'failed'> {
-  const result = await sendEmail(env, { to: row.recipient_email, subject: giftSubject(row), html: giftEmailHtml(row) })
+async function deliverGift(env: Env, row: GiftRow, today: string, order?: SquareOrder): Promise<Delivery> {
+  let mail: { subject: string; html: string; text?: string };
+  if (row.gift_kind === 'gift_subscription') {
+    mail = { subject: giftSubject(row), html: giftEmailHtml(row) };
+  } else {
+    const gan = await ensureGiftCard(env, row, order).catch((err: unknown) => err instanceof Error ? err : new Error(String(err)));
+    if (gan instanceof Error) {
+      const outcome = await markForRetry(env, row, today);
+      await sendCardFailedEmail(env, row, gan, retryNote(outcome));
+      return { outcome, cardFailed: true };
+    }
+    mail = giftCardEmail(row, gan);
+  }
+  const result = await sendEmail(env, { to: row.recipient_email, ...mail })
     .catch((err): { ok: false; error: string } => ({ ok: false, error: err instanceof Error ? err.message : String(err) }));
   if (result.ok) {
     await env.DB.prepare(
@@ -155,9 +202,14 @@ async function deliverGift(env: Env, row: GiftRow, today: string): Promise<'sent
     ).bind(row.square_order_id).run().catch(() => undefined);
     // The buyer's "<Recipient> has received your gift", once per order; its failure never changes this outcome.
     await sendGiftDeliveredNote(env, row.square_order_id).catch((err) => logGiftDeliveredNoteFailure(row.square_order_id, err));
-    return 'sent';
+    return { outcome: 'sent' };
   }
   safeLog('gift_email.failed', { order_id: row.square_order_id, error: result.error ?? 'send_failed' });
+  return { outcome: await markForRetry(env, row, today) };
+}
+
+/** The retry rule for a gift not delivered today: back to 'scheduled' until RETRY_DAYS after its date, then 'failed'. */
+async function markForRetry(env: Env, row: GiftRow, today: string): Promise<'retry' | 'failed'> {
   const after = await env.DB.prepare(
     `UPDATE gift_card_activations
        SET status = CASE WHEN date(COALESCE(deliver_on, ?), '+${RETRY_DAYS} days') <= ? THEN 'failed' ELSE 'scheduled' END,
@@ -167,6 +219,82 @@ async function deliverGift(env: Env, row: GiftRow, today: string): Promise<'sent
   ).bind(today, today, today, row.square_order_id).first<{ status: string }>().catch(() => null);
   // A row the UPDATE did not reach stays out of 'scheduled', so no run tries it again.
   return after?.status === 'scheduled' ? 'retry' : 'failed';
+}
+
+/**
+ * The Gift a Set's Square gift card number: made once per order and stored on its row.
+ * A row with a gan never calls Square. Otherwise: create the DIGITAL card (gift_card_id
+ * stored at once, so a later try reads that card back instead of creating another),
+ * ACTIVATE it for the amount paid unless Square already shows it ACTIVE, then store the
+ * gan. Both calls carry per-order idempotency keys. A failure is stored on the row's
+ * error and thrown. Logs carry the number's last 4 digits at most.
+ */
+async function ensureGiftCard(env: Env, row: GiftRow, order?: SquareOrder): Promise<string> {
+  if (row.gan) return row.gan;
+  const orderId = row.square_order_id;
+  try {
+    const o = order ?? (await squareFetch<SquareOrderMetadataPayload>(env, `/v2/orders/${encodeURIComponent(orderId)}`)).order;
+    const tenders = o?.tenders ?? [];
+    const instrument = tenders.find((t) => t.type === 'CARD' && t.card_details?.card?.fingerprint)?.card_details?.card?.fingerprint
+      ?? tenders.find((t) => t.payment_id)?.payment_id;
+    if (!instrument) throw new Error('the Square order has no card fingerprint or payment id');
+
+    let card: SquareGiftCard | undefined;
+    if (row.gift_card_id) {
+      card = (await squareFetch<{ gift_card?: SquareGiftCard }>(env, `/v2/gift-cards/${encodeURIComponent(row.gift_card_id)}`)).gift_card;
+    } else {
+      card = (await squareFetch<{ gift_card?: SquareGiftCard }>(env, '/v2/gift-cards', {
+        method: 'POST',
+        body: { location_id: env.SQUARE_LOCATION_ID, gift_card: { type: 'DIGITAL' } },
+        idempotencyKey: `fohty-gc-${orderId}`,
+      })).gift_card;
+      if (card?.id) {
+        await env.DB.prepare(`UPDATE gift_card_activations SET gift_card_id = ? WHERE square_order_id = ?`).bind(card.id, orderId).run();
+        row.gift_card_id = card.id;
+      }
+    }
+    if (!card?.id || !card.gan) throw new Error('Square returned no gift card id or number');
+    if (card.state !== 'ACTIVE') {
+      await squareFetch(env, '/v2/gift-cards/activities', {
+        method: 'POST',
+        body: {
+          gift_card_activity: {
+            type: 'ACTIVATE',
+            location_id: env.SQUARE_LOCATION_ID,
+            gift_card_id: card.id,
+            activate_activity_details: {
+              amount_money: { amount: row.amount_cents, currency: 'USD' },
+              reference_id: orderId,
+              buyer_payment_instrument_ids: [instrument],
+            },
+          },
+        },
+        idempotencyKey: `fohty-gca-${orderId}`,
+      });
+    }
+    await env.DB.prepare(`UPDATE gift_card_activations SET gift_card_id = ?, gan = ?, error = NULL WHERE square_order_id = ?`)
+      .bind(card.id, card.gan, orderId).run();
+    row.gan = card.gan;
+    safeLog('gift_card.made', { order_id: orderId, gan_last4: card.gan.slice(-4) });
+    return card.gan;
+  } catch (err) {
+    const error = (err instanceof Error ? err.message : String(err)).slice(0, 500);
+    await env.DB.prepare(`UPDATE gift_card_activations SET error = ? WHERE square_order_id = ?`).bind(error, orderId).run()
+      .catch(() => undefined);
+    safeLog('gift_card.failed', { order_id: orderId, error });
+    throw new Error(error);
+  }
+}
+
+/** The studio's word that a Gift a Set's gift card could not be made, so no recipient email went out. */
+async function sendCardFailedEmail(env: Env, row: GiftRow, err: unknown, note: string): Promise<void> {
+  const error = err instanceof Error ? err.message : String(err);
+  await sendEmail(env, {
+    to: STUDIO_EMAIL,
+    subject: `Gift card could not be made: ${kindLabel(row.gift_kind)} for ${row.recipient_name || row.recipient_email}`,
+    html: `<p>The Square gift card for Square order <code>${escapeHtml(row.square_order_id)}</code> (to ${escapeHtml(row.recipient_email)}) could not be made, so no recipient email went out. ${escapeHtml(note)}</p>
+           <p>Error: ${escapeHtml(error)}</p>`,
+  }).catch(() => undefined);
 }
 
 function retryNote(outcome: 'retry' | 'failed'): string {
@@ -179,12 +307,33 @@ function kindLabel(kind: string | null): string {
   return kind === 'gift_subscription' ? 'Subscription' : 'Set';
 }
 
+/**
+ * The Gift a Set recipient email, in the owner's approved words of 2026-12-24 (#24): the only
+ * variable parts are the names, the amount, the message and the gift card number. No other sentence.
+ */
+function giftCardEmail(row: GiftRow, gan: string): { subject: string; html: string; text: string } {
+  const firstWord = (name: string) => name.trim().split(/\s+/)[0] ?? '';
+  const amount = formatMoneyCents(row.amount_cents).replace(/\.00$/, '');
+  const lines = [
+    `Hi ${firstWord(row.recipient_name)},`,
+    `${row.sender_name} sent you a ${amount} From Our Hand To Yours gift card.`,
+    ...(row.gift_message.trim() ? [`${firstWord(row.sender_name)}'s message to you: "${row.gift_message}"`] : []),
+    `Your gift card number: ${gan}`,
+  ];
+  return {
+    subject: `${row.sender_name} sent you a From Our Hand To Yours gift card`,
+    html: buyerEmailHtml('', lines.map((l) => `<p style="${P_STYLE}">${escapeHtml(l)}</p>`).join('\n        ')),
+    text: [...lines, SIGN_OFF_TEXT].join('\n\n'),
+  };
+}
+
 function giftSubject(row: GiftRow): string {
   return `${row.sender_name ? `${row.sender_name} sent you a gift` : 'A gift just for you'} from From Our Hand To Yours`;
 }
 
+/** The Gift a Subscription recipient email (a Gift a Set gets giftCardEmail). */
 function giftEmailHtml(row: GiftRow): string {
-  const giftLabel = row.gift_kind === 'gift_subscription' ? 'a subscription to From Our Hand To Yours' : 'a handcrafted nail set from From Our Hand To Yours';
+  const giftLabel = 'a subscription to From Our Hand To Yours';
   const { recipient_name: recipientName, sender_name: senderName, gift_message: giftMessage, amount_cents: amount } = row;
   return `<!DOCTYPE html><html><body style="font-family:Helvetica,Arial,sans-serif;color:#2c4a38;background:#F5F0E8;padding:40px;">
     <table style="max-width:560px;margin:0 auto;background:#fefdfb;border-radius:12px;padding:32px;border:1px solid #b8d4c4;">

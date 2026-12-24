@@ -48,11 +48,11 @@ beforeEach(() => {
   } as unknown as typeof env;
 });
 
-/** A gift paid earlier and stored for its date, as sendGiftForOrder leaves it. */
+/** A gift paid earlier and stored for its date, as sendGiftForOrder leaves it (its gift card made at payment, #24). */
 function scheduledGift(id: string, deliverOn: string) {
   sql.prepare(
-    `INSERT INTO gift_card_activations (square_order_id, square_payment_id, recipient_email, recipient_name, sender_name, gift_message, amount_cents, status, deliver_on, gift_kind)
-       VALUES (?, '', ?, 'Friend', 'Sam', 'Enjoy', 4500, 'scheduled', ?, 'gift_set')`
+    `INSERT INTO gift_card_activations (square_order_id, square_payment_id, recipient_email, recipient_name, sender_name, gift_message, amount_cents, status, deliver_on, gift_kind, gift_card_id, gan)
+       VALUES (?, '', ?, 'Friend', 'Sam', 'Enjoy', 4500, 'scheduled', ?, 'gift_set', 'GC-1', '7783000000000000')`
   ).run(id, RECIPIENT, deliverOn);
 }
 const toRecipient = () => mails.filter((m) => m.to.includes(RECIPIENT));
