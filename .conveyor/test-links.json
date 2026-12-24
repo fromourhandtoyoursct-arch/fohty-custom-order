@@ -1,0 +1,14 @@
+{
+  "test/gift-reminder.test.ts": [
+    "test/turnstile-routes.test.ts"
+  ],
+  "test/helpers/memory-db.ts": [
+    "test/turnstile-routes.test.ts"
+  ],
+  "test/helpers/memory-kv.ts": [
+    "test/turnstile-routes.test.ts"
+  ],
+  "test/site-lock.test.ts": [
+    "test/turnstile-routes.test.ts"
+  ]
+}

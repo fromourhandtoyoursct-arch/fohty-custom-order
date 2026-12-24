@@ -306,7 +306,8 @@ test('gift purchase: Square payment link carries the buyer email in metadata and
 });
 
 // Catches (#21 D2): a started gift leaving no D1 row, so the studio cannot see an unpaid
-// gift or who started it; or the row missing the buyer email, the pay link or Square's order id.
+// gift or who started it; or the row missing the buyer email, the pay link or Square's order id;
+// or a new gift already marked reminded (reminder_sent_at set), so the cron never sends it.
 test('gift purchase: the started gift is saved in D1 as link_created with buyer, recipient, amount and link', async () => {
   const { sql, db } = memoryDb();
   const start = Math.floor(Date.now() / 1000);
@@ -318,7 +319,7 @@ test('gift purchase: the started gift is saved in D1 as link_created with buyer,
   assert.deepEqual({ ...row }, {
     id: squareLinks[0].order.reference_id, square_order_id: PAY_ORDER, gift_kind: 'gift_subscription',
     sender_name: 'Ana', sender_email: 'ana@example.test', recipient_name: 'Bea', recipient_email: 'bea@example.test',
-    amount_cents: 12000, payment_link_url: PAY_URL, status: 'link_created',
+    amount_cents: 12000, payment_link_url: PAY_URL, status: 'link_created', reminder_sent_at: null,
   });
   assert.ok(Number(created_at) >= start && Number(created_at) <= Math.floor(Date.now() / 1000) + 1, `created_at ${created_at}`);
   assert.equal(paid_at, null);
