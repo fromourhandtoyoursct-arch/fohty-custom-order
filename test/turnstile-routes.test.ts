@@ -4,7 +4,8 @@
 // The same bundle also checks the custom order quote-request wording (page, thanks
 // page, both emails), that /subscriptions has no "Subscribe directly" panel, that a
 // contact submission is saved in D1 before the studio email, and the gift forms' buyer
-// email (form field, its refusal, and the Square payment link body).
+// email (form field, its refusal, and the Square payment link body) and the started
+// gift's D1 row.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
@@ -25,6 +26,8 @@ let squarePlans = false;
 /** The request bodies the last call sent to Square's payment-links endpoint. */
 let squareLinks: Record<string, any>[] = [];
 const PAY_URL = 'https://square.link/u/pay1';
+/** The order id Square's payment-links reply gives for the link. */
+const PAY_ORDER = 'SQGIFTORDER1';
 const PLAN_OBJECTS: Record<string, object[]> = {
   SUBSCRIPTION_PLAN: [{ id: 'P1', type: 'SUBSCRIPTION_PLAN', subscription_plan_data: { name: 'Classic Plan' } }],
   SUBSCRIPTION_PLAN_VARIATION: [{
@@ -62,7 +65,7 @@ before(async () => {
     }
     if (list.pathname === '/v2/online-checkout/payment-links') {
       squareLinks.push(JSON.parse(String(init?.body ?? '{}')));
-      return Response.json({ payment_link: { url: PAY_URL } });
+      return Response.json({ payment_link: { url: PAY_URL, order_id: PAY_ORDER } });
     }
     // 404, not 5xx: squareFetch retries 5xx with backoff (any unstubbed Square call).
     return new Response('not stubbed', { status: 404 });
@@ -300,4 +303,23 @@ test('gift purchase: Square payment link carries the buyer email in metadata and
   assert.equal(squareLinks[0].order.metadata.gift_sender_email, 'ana@example.test');
   assert.equal(squareLinks[0].order.metadata.gift_recipient_email, 'bea@example.test');
   assert.deepEqual(squareLinks[0].pre_populated_data, { buyer_email: 'ana@example.test' });
+});
+
+// Catches (#21 D2): a started gift leaving no D1 row, so the studio cannot see an unpaid
+// gift or who started it; or the row missing the buyer email, the pay link or Square's order id.
+test('gift purchase: the started gift is saved in D1 as link_created with buyer, recipient, amount and link', async () => {
+  const { sql, db } = memoryDb();
+  const start = Math.floor(Date.now() / 1000);
+  const r = await call(subs, '/gift', post({ ...GIFT, kind: 'subscription' }), {}, db);
+  assert.equal(r.res.headers.get('location'), PAY_URL);
+  const rows = sql.prepare(`SELECT * FROM gift_purchases`).all();
+  assert.equal(rows.length, 1);
+  const { created_at, paid_at, ...row } = rows[0] as Record<string, unknown>;
+  assert.deepEqual({ ...row }, {
+    id: squareLinks[0].order.reference_id, square_order_id: PAY_ORDER, gift_kind: 'gift_subscription',
+    sender_name: 'Ana', sender_email: 'ana@example.test', recipient_name: 'Bea', recipient_email: 'bea@example.test',
+    amount_cents: 12000, payment_link_url: PAY_URL, status: 'link_created',
+  });
+  assert.ok(Number(created_at) >= start && Number(created_at) <= Math.floor(Date.now() / 1000) + 1, `created_at ${created_at}`);
+  assert.equal(paid_at, null);
 });

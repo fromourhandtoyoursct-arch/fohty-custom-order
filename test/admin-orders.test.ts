@@ -101,3 +101,30 @@ test('the studio sees every order newest first, with every field, escaped, in Ea
   assert.match(page.body.slice(at[0], at[1]), /<dt>Submitted<\/dt>\s*<dd>Jul 2, 2026 10:00\s*AM EDT<\/dd>/);
   assert.match(page.body.slice(at[1], at[2]), /<dt>Name<\/dt>\s*<dd><\/dd>/, 'the unreadable brief is not listed blank');
 });
+
+function addGift(sql: DatabaseSync, id: string, senderEmail: string, status: string) {
+  sql.prepare(`INSERT INTO gift_purchases (id, square_order_id, gift_kind, sender_name, sender_email, recipient_name, recipient_email, amount_cents, payment_link_url, status, created_at)
+    VALUES (?, ?, 'gift_set', 'Ana <b>', ?, 'Bea', 'bea@example.test', 4000, ?, ?, 1767225600)`) // 2026-01-01 00:00 UTC
+    .run(id, `SQ-${id}`, senderEmail, `https://square.link/u/${id}`, status);
+}
+
+// Catches (#21 item 5): an unpaid gift missing from /admin/orders, listed without the buyer's
+// email (the studio's only way to reach them) or pay link, a paid gift still listed as
+// unpaid, or the gift list shown to anyone but the studio.
+test('the studio sees each unpaid gift with the sender email and pay link, not paid ones', async () => {
+  const { sql, db } = memoryDb();
+  const studio = await signIn(sql, STUDIO_EMAIL);
+  const customer = await signIn(sql, 'customer@example.test');
+  addGift(sql, 'GIFT-UNPAID', 'buyer@example.test', 'link_created');
+  addGift(sql, 'GIFT-PAID', 'paid-buyer@example.test', 'paid');
+  const page = await visitor(db, studio)('/admin/orders');
+  assert.equal(page.status, 200);
+  const gifts = page.body.slice(page.body.indexOf('Unpaid gifts'));
+  assert.match(gifts, /<dt>Sender email<\/dt>\s*<dd>buyer@example\.test<\/dd>/);
+  assert.match(gifts, /<dt>Sender<\/dt>\s*<dd>Ana &lt;b&gt;<\/dd>/, 'sender text not escaped');
+  assert.match(gifts, /<dt>Amount<\/dt>\s*<dd>\$40\.00<\/dd>/);
+  assert.match(gifts, /<dt>Started<\/dt>\s*<dd>Dec 31, 2025 7:00\s*PM EST<\/dd>/);
+  assert.match(gifts, /href="https:\/\/square\.link\/u\/GIFT-UNPAID"/);
+  assert.doesNotMatch(page.body, /paid-buyer@example\.test|GIFT-PAID/, 'a paid gift is listed as unpaid');
+  assert.doesNotMatch((await visitor(db, customer)('/admin/orders')).body, /buyer@example\.test/, 'a customer sees the gift list');
+});

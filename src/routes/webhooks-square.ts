@@ -6,6 +6,7 @@ import { safeLog } from '../lib/redact';
 import { sendEmail } from '../lib/email';
 import { formatMoneyCents } from '../lib/money';
 import { sendGiftForOrder } from '../lib/gift-delivery';
+import { markGiftPurchasePaid } from '../lib/gift-purchases';
 import { sendTrackingForOrder } from '../lib/tracking-email';
 import { alertFirstName, sendStudioAlert, squareOrderUrl } from '../lib/alerts';
 import { squareFetch } from '../lib/square';
@@ -178,6 +179,10 @@ async function handlePaymentEvent(env: Env, event: SquareWebhookEvent): Promise<
     // chosen date through the daily cron (src/lib/gift-delivery.ts).
     await sendGiftForOrder(env, payment.order_id, new Date()).catch((err) =>
       safeLog('webhook.gift_email.failed', { order_id: payment.order_id, error: err instanceof Error ? err.message : String(err) })
+    );
+    // The started gift (src/lib/gift-purchases.ts) leaves /admin/orders' unpaid list.
+    await markGiftPurchasePaid(env.DB, payment.order_id).catch((err) =>
+      safeLog('webhook.gift_purchase.failed', { order_id: payment.order_id, error: err instanceof Error ? err.message : String(err) })
     );
 
     if (claimed?.cart_id.startsWith(QUIZ_CART_PREFIX)) {

@@ -10,6 +10,7 @@ import { formatMoneyCents } from '../lib/money';
 import { sendEmail } from '../lib/email';
 import { alertFirstName, sendStudioAlert } from '../lib/alerts';
 import { saveContactMessage } from '../lib/contact-messages';
+import { recordGiftPurchase } from '../lib/gift-purchases';
 import { consume } from '../lib/rate-limit';
 import { turnstileWidget, verifyTurnstile } from '../lib/turnstile';
 import { requireAuth } from '../middleware/auth';
@@ -381,8 +382,9 @@ subs.post('/gift', async (c) => {
   // once payment clears, or on the chosen date through the daily cron (src/lib/gift-delivery.ts).
   const idem = (await sha256Hex(`gift|${kind}|${sender}|${recipientEmail}|${deliverOn}|${Date.now()}`)).slice(0, 40);
   let paymentLinkUrl = '';
+  let squareOrderId: string | null = null;
   try {
-    const resp = await squareFetch<{ payment_link?: { url: string } }>(c.env, '/v2/online-checkout/payment-links', {
+    const resp = await squareFetch<{ payment_link?: { url: string; order_id?: string } }>(c.env, '/v2/online-checkout/payment-links', {
       method: 'POST',
       idempotencyKey: idem,
       body: {
@@ -419,6 +421,7 @@ subs.post('/gift', async (c) => {
       },
     });
     paymentLinkUrl = resp.payment_link?.url ?? '';
+    squareOrderId = resp.payment_link?.order_id ?? null;
   } catch (err) {
     console.warn('subs.gift.checkout.failed', { error: err instanceof Error ? err.message : String(err) });
     return c.redirect('/subscriptions?gift=checkout_failed#gift', 303);
@@ -426,6 +429,15 @@ subs.post('/gift', async (c) => {
   if (!paymentLinkUrl) {
     return c.redirect('/subscriptions?gift=checkout_failed#gift', 303);
   }
+
+  // Started gift, saved as 'link_created' so /admin/orders lists it (with the buyer's
+  // email) until the payment webhook marks it paid (src/lib/gift-purchases.ts). A failed
+  // save is logged and the buyer still goes on to pay: the link already exists in Square.
+  await recordGiftPurchase(c.env.DB, {
+    id: idem, square_order_id: squareOrderId, gift_kind: kind === 'subscription' ? 'gift_subscription' : 'gift_set',
+    sender_name: sender, sender_email: senderEmail, recipient_name: recipientName, recipient_email: recipientEmail,
+    amount_cents: amount, payment_link_url: paymentLinkUrl,
+  }).catch((err) => console.warn('subs.gift.record.failed', err instanceof Error ? err.message : String(err)));
 
   // Notify the studio of the pending gift purchase (audit trail; once Square confirms
   // payment the webhook sends the recipient email, or stores it for its chosen date).

@@ -11,6 +11,8 @@ import { MAX_PHOTOS, photoKey, photoView, savedPhotos } from '../lib/order-photo
 import { XLSX_TYPE, xlsx } from '../lib/xlsx';
 import { csrfToken } from '../lib/csrf';
 import { formatEastern } from '../lib/version';
+import { formatMoneyCents } from '../lib/money';
+import { unpaidGiftPurchases, type UnpaidGift } from '../lib/gift-purchases';
 import { ensureCustomOrdersTable, readBrief } from '../lib/custom-orders';
 import type { Env, HonoVars } from '../types';
 
@@ -84,17 +86,38 @@ function renderOrder(o: OrderRow, token: string, filter: string, saved: Map<stri
       </article>`;
 }
 
+/** A gift started on /subscriptions#gift and not paid yet, with the buyer's email so the studio can reach them. */
+function renderUnpaidGift(g: UnpaidGift) {
+  return html`<article class="adm-order adm-gift">
+        <h2 class="adm-order-ref">${g.gift_kind === 'gift_subscription' ? 'Gift a Subscription' : 'Gift a Set'}</h2>
+        <dl class="adm-fields">
+          ${field('Sender', g.sender_name)}
+          ${field('Sender email', g.sender_email)}
+          ${field('Recipient', `${g.recipient_name} <${g.recipient_email}>`)}
+          ${field('Amount', formatMoneyCents(g.amount_cents))}
+          <dt>Pay link</dt>
+          <dd><a href="${g.payment_link_url}" target="_blank" rel="noopener">${g.payment_link_url}</a></dd>
+          ${field('Square order', g.square_order_id ?? '')}
+          ${field('Started', formatEastern(new Date(g.created_at * 1000)))}
+        </dl>
+      </article>`;
+}
+
 /** The ?status= filter as one of ORDER_STATUSES, or '' (every order but Spam) for none or an unknown one. */
 function readFilter(value: string | undefined): string {
   return isOrderStatus(value) ? value : '';
 }
 
-/** GET /admin/orders: every saved custom order, newest first, by the ?status= filter. */
+/**
+ * GET /admin/orders: every saved custom order, newest first, by the ?status= filter,
+ * then every gift started and not paid yet (src/lib/gift-purchases.ts), newest first.
+ */
 admin.get('/orders', async (c) => {
   await ensureCustomOrdersTable(c.env.DB);
   const filter = readFilter(c.req.query('status'));
   const orders = await studioOrders(c.env.DB, c.get('user_id'), filter);
   if (!orders) return c.notFound();
+  const gifts = await unpaidGiftPurchases(c.env.DB);
   const token = csrfToken(c);
   const saved = orders.length > 0 ? await savedPhotos(c.env.ORDER_PHOTOS) : new Map<string, string>();
   c.header('Cache-Control', 'no-store');
@@ -118,6 +141,10 @@ admin.get('/orders', async (c) => {
           ${orders.length === 0
             ? html`<p class="adm-empty">No orders yet</p>`
             : orders.map((o) => renderOrder(o, token, filter, saved))}
+          <h2 class="adm-title">Unpaid gifts</h2>
+          ${gifts.length === 0
+            ? html`<p class="adm-empty">No unpaid gifts</p>`
+            : gifts.map(renderUnpaidGift)}
         </div>
       </section>`,
     })
