@@ -20,6 +20,9 @@ const subs = new Hono<{ Bindings: Env; Variables: HonoVars }>();
 /** Shown when the contact form's Turnstile check fails (server banner and client guard). */
 const CONTACT_BOT_CHECK = 'We could not confirm this came from a person. Please complete the security check, then send again.';
 
+/** The email check shared by the contact form and both gift forms (buyer and recipient). */
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
 function step(n: string, title: string, desc: string) {
   return html`<div class="subs-step">
     <div class="subs-step-num">${n}</div>
@@ -257,6 +260,10 @@ function renderGiftCard(kind: 'set' | 'subscription', token: string) {
         <input id="gift-${kind}-sender" name="sender_name" required maxlength="120">
       </div>
       <div class="fld">
+        <label for="gift-${kind}-semail">Your Email *</label>
+        <input id="gift-${kind}-semail" name="sender_email" type="email" required maxlength="200" autocomplete="email">
+      </div>
+      <div class="fld">
         <label for="gift-${kind}-rname">Recipient's Name *</label>
         <input id="gift-${kind}-rname" name="recipient_name" required maxlength="120">
       </div>
@@ -292,7 +299,7 @@ subs.post('/contact', async (c) => {
   if (!name || !email || !message) {
     return c.redirect('/subscriptions?contact=missing#contact', 303);
   }
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+  if (!EMAIL_RE.test(email)) {
     return c.redirect('/subscriptions?contact=invalid_email#contact', 303);
   }
   // Bot check before anything is emailed.
@@ -348,15 +355,19 @@ subs.post('/gift', async (c) => {
   const form = await c.req.parseBody();
   const kind = String(form.kind ?? '').trim() === 'subscription' ? 'subscription' : 'set';
   const sender = String(form.sender_name ?? '').trim().slice(0, 120);
+  const senderEmail = String(form.sender_email ?? '').trim().slice(0, 200);
   const recipientName = String(form.recipient_name ?? '').trim().slice(0, 120);
   const recipientEmail = String(form.recipient_email ?? '').trim().slice(0, 200);
   const deliverOn = String(form.deliver_on ?? '').trim().slice(0, 20);
   const message = String(form.message ?? '').trim().slice(0, 500);
 
-  if (!sender || !recipientName || !recipientEmail) {
+  if (!sender || !senderEmail || !recipientName || !recipientEmail) {
     return c.redirect('/subscriptions?gift=missing#gift', 303);
   }
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(recipientEmail)) {
+  if (!EMAIL_RE.test(senderEmail)) {
+    return c.redirect('/subscriptions?gift=invalid_buyer_email#gift', 303);
+  }
+  if (!EMAIL_RE.test(recipientEmail)) {
     return c.redirect('/subscriptions?gift=invalid_email#gift', 303);
   }
 
@@ -389,6 +400,7 @@ subs.post('/gift', async (c) => {
           metadata: {
             fothy_kind: kind === 'subscription' ? 'gift_subscription' : 'gift_set',
             gift_sender_name: sender,
+            gift_sender_email: senderEmail,
             gift_recipient_name: recipientName,
             gift_recipient_email: recipientEmail,
             gift_deliver_on: deliverOn,
@@ -402,6 +414,8 @@ subs.post('/gift', async (c) => {
           enable_coupon: false,
           enable_loyalty: false,
         },
+        // Prefills Square's payment page; the metadata copy keeps it on the order.
+        pre_populated_data: { buyer_email: senderEmail },
       },
     });
     paymentLinkUrl = resp.payment_link?.url ?? '';
@@ -506,7 +520,10 @@ function giftBannerFor(state: string) {
     return html`<div class="subs-contact-banner subs-contact-banner-ok" style="max-width:560px;margin:0 auto 18px;">Thanks, your gift request is on its way. We'll be in touch shortly to confirm and arrange delivery.</div>`;
   }
   if (state === 'missing') {
-    return html`<div class="subs-contact-banner subs-contact-banner-err" style="max-width:560px;margin:0 auto 18px;">Please fill in your name, the recipient's name, and their email.</div>`;
+    return html`<div class="subs-contact-banner subs-contact-banner-err" style="max-width:560px;margin:0 auto 18px;">Please fill in your name, your email, the recipient's name, and their email.</div>`;
+  }
+  if (state === 'invalid_buyer_email') {
+    return html`<div class="subs-contact-banner subs-contact-banner-err" style="max-width:560px;margin:0 auto 18px;">That email address doesn't look right. Please double-check it.</div>`;
   }
   if (state === 'invalid_email') {
     return html`<div class="subs-contact-banner subs-contact-banner-err" style="max-width:560px;margin:0 auto 18px;">That recipient email address doesn't look right. Please double-check it.</div>`;

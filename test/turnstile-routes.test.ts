@@ -2,8 +2,9 @@
 // (contact). The .tsx routes use extensionless imports Node cannot load, so they are
 // bundled once with esbuild (installed with wrangler) and driven with app.request().
 // The same bundle also checks the custom order quote-request wording (page, thanks
-// page, both emails), that /subscriptions has no "Subscribe directly" panel, and
-// that a contact submission is saved in D1 before the studio email.
+// page, both emails), that /subscriptions has no "Subscribe directly" panel, that a
+// contact submission is saved in D1 before the studio email, and the gift forms' buyer
+// email (form field, its refusal, and the Square payment link body).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
@@ -21,6 +22,9 @@ let fetched: string[] = [];
 let mails: { subject: string; html: string }[] = [];
 /** When set, Square's catalog list returns one subscription plan with one variation. */
 let squarePlans = false;
+/** The request bodies the last call sent to Square's payment-links endpoint. */
+let squareLinks: Record<string, any>[] = [];
+const PAY_URL = 'https://square.link/u/pay1';
 const PLAN_OBJECTS: Record<string, object[]> = {
   SUBSCRIPTION_PLAN: [{ id: 'P1', type: 'SUBSCRIPTION_PLAN', subscription_plan_data: { name: 'Classic Plan' } }],
   SUBSCRIPTION_PLAN_VARIATION: [{
@@ -56,6 +60,10 @@ before(async () => {
     if (squarePlans && list.pathname === '/v2/catalog/list') {
       return Response.json({ objects: PLAN_OBJECTS[list.searchParams.get('types') ?? ''] ?? [] });
     }
+    if (list.pathname === '/v2/online-checkout/payment-links') {
+      squareLinks.push(JSON.parse(String(init?.body ?? '{}')));
+      return Response.json({ payment_link: { url: PAY_URL } });
+    }
     // 404, not 5xx: squareFetch retries 5xx with backoff (any unstubbed Square call).
     return new Response('not stubbed', { status: 404 });
   }) as typeof fetch;
@@ -70,6 +78,7 @@ after(() => {
 async function call(app: App, path: string, init: RequestInit, keys: { site?: string; secret?: string }, db?: D1Database) {
   fetched = [];
   mails = [];
+  squareLinks = [];
   const sql: string[] = [];
   const stmt = (q: string) => {
     const s = { bind: () => s, run: async () => { sql.push(q); return {}; }, first: async () => null, all: async () => ({ results: [] }) };
@@ -250,4 +259,45 @@ test('subscriptions page: gift and contact banners have no em dash', async () =>
   const failed = await banners('gift=checkout_failed');
   assert.equal(failed.length, 1, `gift=checkout_failed banners: ${JSON.stringify(failed)}`);
   for (const text of [...sent, ...failed]) assert.doesNotMatch(text, /—/, text);
+});
+
+const GIFT = { kind: 'set', sender_name: 'Ana', sender_email: 'ana@example.test', recipient_name: 'Bea', recipient_email: 'bea@example.test' };
+
+// Catches (#21 D1): either gift form without a required "Your Email *" input, or with it
+// placed anywhere but right under "Your Name *".
+test('subscriptions page: both gift forms ask for the buyer email under Your Name', async () => {
+  const body = await (await call(subs, '/', {}, {})).res.text();
+  for (const kind of ['set', 'subscription']) {
+    const form = body.slice(body.indexOf(`data-gift-card="${kind}"`), body.indexOf('</form>', body.indexOf(`data-gift-card="${kind}"`)));
+    const labels = [...form.matchAll(/<label for="[^"]*">([^<]*)</g)].map((m) => m[1]);
+    assert.deepEqual(labels.slice(0, 2), ['Your Name *', 'Your Email *'], `${kind} form labels`);
+    assert.match(form, new RegExp(`<label for="gift-${kind}-semail">Your Email \\*</label>\\s*<input id="gift-${kind}-semail" name="sender_email" type="email" required`), `${kind} form input`);
+  }
+});
+
+// Catches (#21 D1): a gift started with no or a malformed buyer email reaching Square,
+// and the refusal banner not matching the contact form's inline wording.
+test('gift purchase: missing or invalid buyer email is refused before Square, with the inline error', async () => {
+  const missing = await call(subs, '/gift', post({ ...GIFT, sender_email: '' }), {});
+  assert.equal(missing.res.headers.get('location'), '/subscriptions?gift=missing#gift');
+  const bad = await call(subs, '/gift', post({ ...GIFT, sender_email: 'ana@example' }), {});
+  assert.equal(bad.res.headers.get('location'), '/subscriptions?gift=invalid_buyer_email#gift');
+  assert.equal(squareLinks.length, 0, 'no payment link for a refused gift');
+  const banner = (await (await call(subs, '/?gift=invalid_buyer_email', {}, {})).res.text())
+    .match(/<div class="subs-contact-banner subs-contact-banner-err"[^>]*>([^<]*)</)?.[1];
+  assert.equal(banner, "That email address doesn't look right. Please double-check it.");
+  const missingBanner = (await (await call(subs, '/?gift=missing', {}, {})).res.text())
+    .match(/<div class="subs-contact-banner subs-contact-banner-err"[^>]*>([^<]*)</)?.[1];
+  assert.equal(missingBanner, "Please fill in your name, your email, the recipient's name, and their email.");
+});
+
+// Catches (#21 D4): the Square order dropping gift_sender_email from its metadata, or the
+// payment page not prefilled with the buyer's email (left undefined as before).
+test('gift purchase: Square payment link carries the buyer email in metadata and prefill', async () => {
+  const r = await call(subs, '/gift', post({ ...GIFT, sender_email: '  ana@example.test ' }), {});
+  assert.equal(r.res.headers.get('location'), PAY_URL);
+  assert.equal(squareLinks.length, 1);
+  assert.equal(squareLinks[0].order.metadata.gift_sender_email, 'ana@example.test');
+  assert.equal(squareLinks[0].order.metadata.gift_recipient_email, 'bea@example.test');
+  assert.deepEqual(squareLinks[0].pre_populated_data, { buyer_email: 'ana@example.test' });
 });
