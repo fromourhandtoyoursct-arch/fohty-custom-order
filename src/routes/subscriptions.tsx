@@ -7,7 +7,7 @@ import { squareFetch } from '../lib/square';
 import { ensureUserHasSquareCustomer } from '../lib/customers';
 import { sha256Hex } from '../lib/crypto';
 import { formatMoneyCents } from '../lib/money';
-import { sendEmail } from '../lib/email';
+import { INVALID_EMAIL, sendEmail } from '../lib/email';
 import { alertFirstName, sendStudioAlert } from '../lib/alerts';
 import { saveContactMessage } from '../lib/contact-messages';
 import { recordGiftPurchase } from '../lib/gift-purchases';
@@ -21,8 +21,8 @@ const subs = new Hono<{ Bindings: Env; Variables: HonoVars }>();
 /** Shown when the contact form's Turnstile check fails (server banner and client guard). */
 const CONTACT_BOT_CHECK = 'We could not confirm this came from a person. Please complete the security check, then send again.';
 
-/** Shown when the contact form's email, or a gift buyer's email, fails EMAIL_RE. */
-export const INVALID_EMAIL = "That email address doesn't look right. Please double-check it.";
+/** Shown when the contact form's email, or a gift buyer's email, fails EMAIL_RE (src/lib/email.ts). */
+export { INVALID_EMAIL };
 
 /** The email check shared by the contact form and both gift forms (buyer and recipient). */
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;

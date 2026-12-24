@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { html } from 'hono/html';
 import { setCookie } from 'hono/cookie';
 import { Layout } from '../views/layout';
@@ -8,6 +8,8 @@ import { captureCartEmail, consumeRecoveryToken, consumeUnsubscribeToken } from 
 import { consume, RL_CART_EMAIL_IP, RL_CART_EMAIL_TARGET } from '../lib/rate-limit';
 import { formatMoneyCents } from '../lib/money';
 import { SHIPPING_STANDARD_CENTS } from '../lib/checkout';
+import { clearCartGift, loadCartGift, saveCartGift, validateCartGift, type GiftErrors, type GiftField, type GiftForm } from '../lib/cart-gift';
+import { easternDate } from '../lib/version';
 import type { Env, HonoVars } from '../types';
 
 const cart = new Hono<{ Bindings: Env; Variables: HonoVars }>();
@@ -17,12 +19,6 @@ cart.get('/', async (c) => {
   const cartId = ensureCartCookie(c);
   const raw = await loadCart(c.env, cartId);
   const hydrated = await hydrateCartForDisplay(c.env, raw, { waitUntil: c.executionCtx.waitUntil.bind(c.executionCtx) });
-  const token = csrfToken(c);
-
-  const signedIn = !!c.get('user_id');
-  const itemCount = hydrated.lines.reduce((n, l) => n + l.qty, 0);
-  const shippingCents = SHIPPING_STANDARD_CENTS;
-  const totalCents = hydrated.subtotal_cents + shippingCents;
 
   if (hydrated.lines.length === 0) {
     return c.html(
@@ -42,8 +38,32 @@ cart.get('/', async (c) => {
     );
   }
 
-  return c.html(
-    Layout({
+  const saved = await loadCartGift(c.env.DB, cartId);
+  const gift: GiftState = saved
+    ? { ticked: true, values: { sender_name: saved.sender_name, recipient_name: saved.recipient_name, recipient_email: saved.recipient_email, deliver_on: saved.deliver_on ?? '', message: saved.gift_message }, errors: {} }
+    : { ticked: false, values: EMPTY_GIFT_FORM, errors: {} };
+  return c.html(bagPage(c, hydrated, gift));
+});
+
+/** The bag's gift form: whether the box is ticked, the values to show and each field's inline error. */
+interface GiftState {
+  ticked: boolean;
+  values: GiftForm;
+  errors: GiftErrors;
+}
+
+const EMPTY_GIFT_FORM: GiftForm = { sender_name: '', recipient_name: '', recipient_email: '', deliver_on: '', message: '' };
+
+type BagLines = Awaited<ReturnType<typeof hydrateCartForDisplay>>;
+
+/** The bag page for a bag with items. */
+function bagPage(c: Context<{ Bindings: Env; Variables: HonoVars }>, hydrated: BagLines, gift: GiftState) {
+  const token = csrfToken(c);
+  const signedIn = !!c.get('user_id');
+  const itemCount = hydrated.lines.reduce((n, l) => n + l.qty, 0);
+  const shippingCents = SHIPPING_STANDARD_CENTS;
+  const totalCents = hydrated.subtotal_cents + shippingCents;
+  return Layout({
       c,
       title: 'Your bag',
       children: html`
@@ -89,6 +109,7 @@ cart.get('/', async (c) => {
                 <div class="cart-note">
                   <p class="script-note">A small note will be tucked inside, hand-written. It's just how we do.</p>
                 </div>
+                ${giftForm(token, gift)}
               </div>
               <aside class="cart-side">
                 <h3 class="cart-side-head">Summary</h3>
@@ -101,17 +122,87 @@ cart.get('/', async (c) => {
                   : ''}
                 ${hydrated.any_unavailable
                   ? html`<button class="btn btn-primary btn-lg btn-block" disabled aria-disabled="true">Guest checkout · ${formatMoneyCents(totalCents)}</button>`
-                  : html`<a class="btn btn-primary btn-lg btn-block cart-side-form" href="/checkout?mode=guest">Guest checkout · ${formatMoneyCents(totalCents)}</a>`}
-                ${signedIn
-                  ? html`<a class="btn btn-secondary btn-sm btn-block cart-side-form-secondary" href="/checkout?mode=signin">Use your account</a>`
-                  : html`<a class="btn btn-secondary btn-sm btn-block cart-side-form-secondary" href="/login?return_to=%2Fcheckout%3Fmode%3Dsignin">Sign in for faster checkout</a>`}
+                  : html`<button type="submit" form="cart-gift-form" name="mode" value="guest" class="btn btn-primary btn-lg btn-block cart-side-form">Guest checkout · ${formatMoneyCents(totalCents)}</button>`}
+                <button type="submit" form="cart-gift-form" name="mode" value="signin" class="btn btn-secondary btn-sm btn-block cart-side-form-secondary">${signedIn ? 'Use your account' : 'Sign in for faster checkout'}</button>
                 <p class="cart-side-note">No account needed. We'll just need an email so we can send your tracking. Subscriptions require an account.</p>
               </aside>
             </div>
           </div>
-        </section>`,
-    })
-  );
+        </section>
+        <script src="/js/cart.js" defer></script>`,
+    });
+}
+
+/** One gift field: the subscriptions gift form's .fld markup, with its inline error when refused. */
+function giftField(id: string, name: GiftField, label: string, gift: GiftState, input: (attrs: ReturnType<typeof html>) => ReturnType<typeof html>, after: ReturnType<typeof html> | '' = '') {
+  const err = gift.errors[name];
+  const first = err && Object.keys(gift.errors)[0] === name;
+  const attrs = html`id="${id}" name="${name}"${err ? html` class="co-err" aria-invalid="true" aria-describedby="${id}-err"` : ''}${first ? html` autofocus` : ''}`;
+  return html`<div class="fld">
+        <label for="${id}">${label}</label>
+        ${input(attrs)}
+        ${after}
+        ${err ? html`<p class="co-inline-error" id="${id}-err">${err}</p>` : ''}
+      </div>`;
+}
+
+/**
+ * "This is a gift" below the bag's items. The checkout buttons submit this form, so the details
+ * are saved as the buyer continues. The fields show with scripts off; public/js/cart.js hides
+ * them while the box is unticked. The first refused field gets autofocus, so the browser lands
+ * on it rather than the top of the page.
+ */
+function giftForm(token: string, gift: GiftState) {
+  const v = gift.values;
+  return html`<div class="subs-gift" id="cart-gift">
+    <form class="gift-inline-form" id="cart-gift-form" method="post" action="/cart/gift">
+      <input type="hidden" name="_csrf" value="${token}">
+      <div class="fld">
+        <label><input type="checkbox" name="is_gift" value="1" data-cart-gift-box${gift.ticked ? html` checked` : ''}> This is a gift</label>
+      </div>
+      <div class="gift-section" data-cart-gift-fields>
+        ${giftField('cart-gift-sender', 'sender_name', 'Your Name *', gift, (a) => html`<input ${a} maxlength="120" value="${v.sender_name}">`)}
+        ${giftField('cart-gift-rname', 'recipient_name', "Recipient's Name *", gift, (a) => html`<input ${a} maxlength="120" value="${v.recipient_name}">`)}
+        ${giftField('cart-gift-remail', 'recipient_email', "Recipient's Email *", gift, (a) => html`<input ${a} type="email" maxlength="200" value="${v.recipient_email}">`)}
+        ${giftField('cart-gift-date', 'deliver_on', 'Send the gift email on', gift, (a) => html`<input ${a} type="date" value="${v.deliver_on}">`,
+          html`<p class="co-hint">Leave the date empty to send the gift email as soon as your order is paid.</p>`)}
+        ${giftField('cart-gift-msg', 'message', 'Personal Message', gift, (a) => html`<textarea ${a} rows="3" maxlength="500">${v.message}</textarea>`)}
+      </div>
+    </form>
+  </div>`;
+}
+
+/**
+ * POST /cart/gift: the bag's checkout buttons. Unticked: any saved gift is cleared and nothing
+ * is checked. Ticked: the fields are checked; a refusal re-renders the bag with inline errors and
+ * saves nothing, else they are saved. Then on to checkout, where each button went before.
+ */
+cart.post('/gift', async (c) => {
+  const cartId = ensureCartCookie(c);
+  const form = await c.req.parseBody();
+  const mode = String(form.mode ?? '');
+  if (mode !== 'guest' && mode !== 'signin') return c.text('Unknown checkout choice.', 400);
+  if (form.is_gift === '1') {
+    const values: GiftForm = {
+      sender_name: String(form.sender_name ?? ''),
+      recipient_name: String(form.recipient_name ?? ''),
+      recipient_email: String(form.recipient_email ?? ''),
+      deliver_on: String(form.deliver_on ?? ''),
+      message: String(form.message ?? ''),
+    };
+    const checked = validateCartGift(values, easternDate(new Date()));
+    if ('errors' in checked) {
+      const raw = await loadCart(c.env, cartId);
+      const hydrated = await hydrateCartForDisplay(c.env, raw, { waitUntil: c.executionCtx.waitUntil.bind(c.executionCtx) });
+      if (hydrated.lines.length === 0) return c.redirect('/cart', 303);
+      return c.html(bagPage(c, hydrated, { ticked: true, values, errors: checked.errors }), 400);
+    }
+    await saveCartGift(c.env.DB, cartId, checked.gift);
+  } else {
+    await clearCartGift(c.env.DB, cartId);
+  }
+  if (mode === 'guest') return c.redirect('/checkout?mode=guest', 303);
+  return c.redirect(c.get('user_id') ? '/checkout?mode=signin' : '/login?return_to=%2Fcheckout%3Fmode%3Dsignin', 303);
 });
 
 /** GET /cart/contents — JSON cart state for the drawer */

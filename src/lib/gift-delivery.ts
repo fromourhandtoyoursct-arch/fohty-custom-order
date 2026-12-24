@@ -31,7 +31,8 @@ import { squareFetch } from './square';
 import { easternDate } from './version';
 import type { Env } from '../types';
 
-const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+/** The recipient email check of the gift run; the bag's gift form (src/lib/cart-gift.ts) uses it too. */
+export const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 
 type GiftKind = 'gift_set' | 'gift_subscription' | 'gift_order';
 

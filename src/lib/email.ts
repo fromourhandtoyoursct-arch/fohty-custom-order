@@ -6,6 +6,12 @@
 import { safeLog } from './redact';
 import type { Env } from '../types';
 
+/**
+ * Shown when a typed email address fails its form's check: the /subscriptions contact form and
+ * gift buyer's email (src/routes/subscriptions.tsx) and the bag's Recipient's Email (src/lib/cart-gift.ts).
+ */
+export const INVALID_EMAIL = "That email address doesn't look right. Please double-check it.";
+
 export interface SendEmailParams {
   to: string;
   subject: string;

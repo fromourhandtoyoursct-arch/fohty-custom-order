@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { build } from 'esbuild';
+import { memoryDb } from './helpers/memory-db.ts';
 
 type App = { request: (path: string, init: RequestInit, env: object, ctx: object) => Promise<Response> };
 let cartApp: App;
@@ -28,6 +29,8 @@ const KV: Record<string, unknown> = {
 };
 const ENV = {
   CACHE: { get: async (k: string) => KV[k] ?? null, put: async () => {} },
+  // The bag and checkout pages read the bag's gift details from D1 (#25).
+  DB: memoryDb().db,
   EMAIL_FROM_NAME: 'Fothy', SITE_ORIGIN: 'https://example.test',
 };
 const CTX = { waitUntil: () => {}, passThroughOnException: () => {} };

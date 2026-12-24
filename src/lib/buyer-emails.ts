@@ -266,6 +266,6 @@ function giftDeliveredEmail(recipientFirstName: string, giftOrder: boolean): { s
 }
 
 /** A parseDeliverOn date, 2027-01-15, as "January 15, 2027". */
-function longDate(ymd: string): string {
+export function longDate(ymd: string): string {
   return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(`${ymd}T00:00:00Z`));
 }

@@ -6,6 +6,8 @@ import { ensureCartCookie, hydrateCartForCheckout, hydrateCartForDisplay, loadCa
 import { createCheckoutLink, CheckoutError, SHIPPING_RUSH_CENTS, SHIPPING_STANDARD_CENTS } from '../lib/checkout';
 import { captureCartEmail } from '../lib/abandoned-cart';
 import { csrfToken } from '../lib/csrf';
+import { loadCartGift, type GiftDetails } from '../lib/cart-gift';
+import { longDate } from '../lib/buyer-emails';
 import { formatMoneyCents } from '../lib/money';
 import type { Env, HonoVars } from '../types';
 
@@ -43,6 +45,7 @@ checkout.get('/', async (c) => {
   const token = csrfToken(c);
   const shippingCents = SHIPPING_STANDARD_CENTS;
   const totalCents = hydrated.subtotal_cents + shippingCents;
+  const gift = await loadCartGift(c.env.DB, cartId);
 
   // Default: chooser screen
   if (mode !== 'guest' && mode !== 'signin') {
@@ -82,7 +85,7 @@ checkout.get('/', async (c) => {
                     <p class="script-note co-mode-note">Subscription items in your bag will require an account. We'll prompt you if needed.</p>
                   </div>
                 </div>
-                ${renderSidebar(hydrated, shippingCents, totalCents)}
+                ${renderSidebar(hydrated, shippingCents, totalCents, gift)}
               </div>
             </div>
           </section>`,
@@ -119,7 +122,7 @@ checkout.get('/', async (c) => {
                     </div>
                   </div>
                 </div>
-                ${renderSidebar(hydrated, shippingCents, totalCents)}
+                ${renderSidebar(hydrated, shippingCents, totalCents, gift)}
               </div>
             </div>
           </section>`,
@@ -250,7 +253,7 @@ checkout.get('/', async (c) => {
                     ? html`<p class="cart-side-warning" style="margin-top:12px;">Some items in your bag are unavailable. <a href="/cart">Review your bag</a> before continuing.</p>`
                     : ''}
                 </div>
-                ${renderSidebar(hydrated, shippingCents, totalCents)}
+                ${renderSidebar(hydrated, shippingCents, totalCents, gift)}
               </div>
             </div>
 
@@ -287,7 +290,7 @@ checkout.get('/', async (c) => {
                   <p class="script-note" style="margin-top:18px;font-size:14px;">Or <a class="btn-link" href="/checkout?mode=guest">continue as guest</a>. Same checkout, less typing.</p>
                 </div>
               </div>
-              ${renderSidebar(hydrated, shippingCents, totalCents)}
+              ${renderSidebar(hydrated, shippingCents, totalCents, gift)}
             </div>
           </div>
         </section>`,
@@ -295,9 +298,12 @@ checkout.get('/', async (c) => {
   );
 });
 
-function renderSidebar(hydrated: { lines: Array<{ image_url?: string | null; item_name: string; variation_name?: string | null; qty: number; line_subtotal_cents: number }>; subtotal_cents: number }, shippingCents: number, totalCents: number) {
+function renderSidebar(hydrated: { lines: Array<{ image_url?: string | null; item_name: string; variation_name?: string | null; qty: number; line_subtotal_cents: number }>; subtotal_cents: number }, shippingCents: number, totalCents: number, gift: GiftDetails | null) {
   return html`<aside class="co-side">
     <h3 class="co-side-head">Your order</h3>
+    ${gift
+      ? html`<div class="co-side-row co-side-row-muted" data-gift-summary><span>Gift for ${gift.recipient_name}. ${gift.deliver_on ? `Gift email on ${longDate(gift.deliver_on)}.` : 'Gift email right after payment.'}</span><a class="btn-link" href="/cart#cart-gift">Change</a></div>`
+      : ''}
     ${hydrated.lines.map(
       (l) => html`<div class="co-side-line">
         <div class="co-side-img">
