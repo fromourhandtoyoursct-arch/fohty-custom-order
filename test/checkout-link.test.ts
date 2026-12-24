@@ -9,6 +9,7 @@ import type { Cart, Env, HydratedCart } from '../src/types.ts';
 
 // Imported after the hooks: a static import would resolve checkout.ts's extensionless imports first.
 const { createCheckoutLink, createPaymentLink } = await import('../src/lib/checkout.ts');
+const { saveCartGift, loadAttemptGift } = await import('../src/lib/cart-gift.ts');
 
 const realFetch = globalThis.fetch;
 const realLog = console.log;
@@ -41,6 +42,8 @@ test('createCheckoutLink: catalog lines plus shipping, cart metadata, link recor
     { name: 'Rush Shipping', quantity: '1', base_price_money: { amount: 1499, currency: 'USD' } },
   ]);
   assert.equal(order.metadata.fothy_cart_id, 'cart1');
+  // #25: a bag with no gift details must not be flagged as a gift order.
+  assert.equal(order.metadata.fothy_gift, undefined, 'no fothy_gift for a bag without gift details');
   assert.equal(order.pricing_options, undefined, 'the cart takes its tax from the catalog items');
   const row = sql.prepare(`SELECT cart_id, cart_version, status, square_order_id FROM checkout_attempts`).get();
   assert.deepEqual({ ...row }, { cart_id: 'cart1', cart_version: 3, status: 'created', square_order_id: 'ORD9' });
@@ -75,4 +78,45 @@ test('createCheckoutLink: a Square error the shop does not map shows a message w
     assert.ok(!err.message.includes('—'), err.message);
     return true;
   });
+});
+
+// #25 slice 1. Catches: a gift bag's Square order without fothy_gift (the payment event
+// could not find the gift), the recipient's or buyer's name or email leaking into Square
+// metadata, the gift details not frozen on the checkout attempt, a later bag edit
+// rewriting the frozen copy of a paid order, or a gift edit reusing the old link and attempt.
+test('createCheckoutLink: a gift bag sets fothy_gift only, freezes its details on the attempt, and a later edit leaves that copy', async () => {
+  const bodies: Record<string, any>[] = [];
+  console.log = () => {};
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)));
+    const n = bodies.length;
+    return Response.json({ payment_link: { id: `PLG${n}`, url: `https://square.link/u/PLG${n}`, order_id: `ORDG${n}`, created_at: 'now' } });
+  }) as typeof fetch;
+  const { db } = memoryDb();
+  const env = { DB: db, SITE_ORIGIN: 'https://example.test', SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't', SQUARE_LOCATION_ID: 'L1' } as unknown as Env;
+  const cart: Cart = { id: 'cartG', items: [], version: 2, created_at: 0, updated_at: 0 };
+  const line = { variation_id: 'VAR1', qty: 1, item_id: 'I1', item_name: 'Set', variation_name: 'M', unit_price_cents: 2500, currency: 'USD', image_url: null, line_subtotal_cents: 2500, available: true };
+  const hydrated = { id: 'cartG', version: 2, lines: [line], subtotal_cents: 2500, currency: 'USD', any_unavailable: false } as HydratedCart;
+  const gift = { sender_name: 'Sam Lee', recipient_name: 'Dana Fox', recipient_email: 'dana@example.test', deliver_on: '2027-01-05', gift_message: 'Happy birthday, Dana!' };
+  await saveCartGift(db, 'cartG', gift);
+
+  const first = await createCheckoutLink(env, cart, hydrated, { shippingMethod: 'standard' });
+
+  const metadata = bodies[0].order.metadata;
+  assert.equal(metadata.fothy_gift, '1');
+  const metaText = JSON.stringify(metadata);
+  for (const secret of ['Dana', 'Fox', 'dana@example.test', 'Sam', 'Happy birthday']) {
+    assert.ok(!metaText.includes(secret), `metadata must not carry "${secret}": ${metaText}`);
+  }
+  assert.deepEqual({ ...(await loadAttemptGift(db, first.idempotencyKey)) }, gift);
+
+  const edited = { ...gift, recipient_name: 'Robin Ash', recipient_email: 'robin@example.test', deliver_on: null };
+  await saveCartGift(db, 'cartG', edited);
+  assert.deepEqual({ ...(await loadAttemptGift(db, first.idempotencyKey)) }, gift, 'the bag edit leaves the frozen copy');
+
+  const second = await createCheckoutLink(env, cart, hydrated, { shippingMethod: 'standard' });
+  assert.equal(second.reused, false, 'a gift edit makes a new payment link');
+  assert.notEqual(second.idempotencyKey, first.idempotencyKey);
+  assert.deepEqual({ ...(await loadAttemptGift(db, second.idempotencyKey)) }, edited);
+  assert.deepEqual({ ...(await loadAttemptGift(db, first.idempotencyKey)) }, gift);
 });

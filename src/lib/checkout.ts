@@ -4,7 +4,7 @@
  * Flow:
  *   1. Force-fresh hydrate cart against Square Catalog.
  *   2. If any line unavailable: refuse with 409.
- *   3. Compute idempotency key = sha256(cart_id + cart_version + line_signature).
+ *   3. Compute idempotency key = sha256(cart_id + cart_version + line_signature + shipping + gift details).
  *   4. SELECT existing checkout_attempts row by idempotency_key; reuse url if status 'created'.
  *   5. Otherwise call Square CreatePaymentLink, insert row, set status.
  *   6. Return payment link URL for redirect.
@@ -18,6 +18,7 @@
 import { sha256Hex } from './crypto';
 import { squareFetch, SquareApiError } from './square';
 import { ensureUserHasSquareCustomer } from './customers';
+import { freezeAttemptGift, loadCartGift, type GiftDetails } from './cart-gift';
 import type { Cart, Env, HydratedCart } from '../types';
 
 /** What checkout charges for shipping; the bag page and drawer show the standard amount. No free-shipping threshold. */
@@ -41,17 +42,23 @@ export interface CreatePaymentLinkResponse {
   errors?: unknown;
 }
 
-export async function buildIdempotencyKey(cart: Cart, hydrated: HydratedCart, shippingMethod?: string): Promise<string> {
-  // Stable hash over (cart_id, version, sorted lines incl. live unit price + currency, shipping method).
+export async function buildIdempotencyKey(cart: Cart, hydrated: HydratedCart, shippingMethod?: string, gift?: GiftDetails | null): Promise<string> {
+  // Stable hash over (cart_id, version, sorted lines incl. live unit price + currency, shipping method, gift).
   // Including price defends against reusing an old Payment Link if Square's price changed.
   // Including shipping method ensures a fresh payment link when the buyer changes shipping speed.
+  // Including the gift details makes a gift edit a new attempt with its own frozen copy and
+  // fothy_gift, instead of reusing a link made before the edit. Gift details live in D1, so
+  // editing them does not bump cart.version.
   // Hex truncated to 40 chars to fit Square's reference_id constraint.
   const lineSig = hydrated.lines
     .map((l) => `${l.variation_id}:${l.qty}:${l.unit_price_cents}:${l.currency}`)
     .sort()
     .join('|');
   const ship = shippingMethod ? `|s:${shippingMethod}` : '';
-  return (await sha256Hex(`${cart.id}|v${cart.version}|${lineSig}${ship}`)).slice(0, 40);
+  const giftSig = gift
+    ? `|g:${JSON.stringify([gift.sender_name, gift.recipient_name, gift.recipient_email, gift.deliver_on, gift.gift_message])}`
+    : '';
+  return (await sha256Hex(`${cart.id}|v${cart.version}|${lineSig}${ship}${giftSig}`)).slice(0, 40);
 }
 
 export interface CheckoutResult {
@@ -127,11 +134,13 @@ export async function createCheckoutLink(
   }
 
   const shippingMethod = opts.shippingMethod === 'rush' ? 'rush' : 'standard';
-  const idempotencyKey = await buildIdempotencyKey(cart, hydrated, shippingMethod);
+  const gift = await loadCartGift(env.DB, cart.id);
+  const idempotencyKey = await buildIdempotencyKey(cart, hydrated, shippingMethod, gift);
   return createPaymentLink(env, {
     ...opts,
     shippingMethod,
     idempotencyKey,
+    gift,
     cartId: cart.id,
     cartVersion: cart.version,
     lineItems: hydrated.lines.map((l) => ({
@@ -157,6 +166,8 @@ export async function createPaymentLink(
     lineItems: Array<Record<string, unknown>>;
     currency: string;
     autoApplyTaxes?: boolean;
+    /** The bag's gift details: frozen onto this attempt and flagged with fothy_gift. */
+    gift?: GiftDetails | null;
   }
 ): Promise<CheckoutResult> {
   const { idempotencyKey, cartId } = opts;
@@ -209,6 +220,9 @@ export async function createPaymentLink(
     throw new CheckoutError('square_failure', 'Checkout is being processed. Please try again in a moment.');
   }
 
+  // Freeze the gift before Square makes the order, so a paid gift order always has its details.
+  if (opts.gift) await freezeAttemptGift(env.DB, idempotencyKey, opts.gift);
+
   const redirectUrl = `${env.SITE_ORIGIN}${opts.redirectPath ?? '/checkout/return'}`;
 
   // If buyer is logged in, ensure they have a linked Square customer so order
@@ -257,6 +271,8 @@ export async function createPaymentLink(
         fothy_attempt_id: idempotencyKey,
         fothy_shipping_method: shippingMethod,
         ...(opts.userId ? { fothy_user_id: String(opts.userId) } : {}),
+        // Only the flag: the recipient's name and email stay in D1 (checkout_attempt_gifts).
+        ...(opts.gift ? { fothy_gift: '1' } : {}),
       },
       ...(opts.autoApplyTaxes ? { pricing_options: { auto_apply_taxes: true } } : {}),
     },
