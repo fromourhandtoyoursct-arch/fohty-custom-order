@@ -47,6 +47,7 @@
   "test": {
     "command": "npm run typecheck",
     "full": "npm run typecheck",
+    "fileCommand": "node --max-old-space-size=4096 --import ./scripts/ts-hooks.mjs --test",
     "slowIssues": false,
     "firstSurvey": true
   },
