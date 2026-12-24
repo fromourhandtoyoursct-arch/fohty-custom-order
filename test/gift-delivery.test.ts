@@ -219,6 +219,27 @@ test('Square refuses ACTIVATE: no recipient email, error stored, studio told; th
   assert.ok(toRecipient()[0].text?.includes(`Your gift card number: ${GAN}`));
 });
 
+// Bug (#24 follow-up): a dated Gift a Set whose card Square refuses at payment threw out of
+// sendGiftForOrder before the "Gift paid" email, or never told the studio the card failed.
+test('a dated Gift a Set whose card Square refuses at payment: studio told, Gift paid still sent, the cron makes it on its date', async () => {
+  giftOrder('O-datedrefuse', '2026-12-12');
+  squareRefuses = 'create';
+  await sendGiftForOrder(env, 'O-datedrefuse', PAID);
+  assert.equal(toRecipient().length, 0, 'a recipient email went out with no gift card');
+  assert.match(cardRow('O-datedrefuse').error ?? '', /refused/, 'the Square error is not on the row');
+  assert.deepEqual({ ...row('O-datedrefuse') }, { status: 'scheduled', deliver_on: '2026-12-12' });
+  const refusal = toStudio().filter((m) => m.subject.startsWith('Gift card could not be made'));
+  assert.equal(refusal.length, 1, `studio not told: ${JSON.stringify(toStudio().map((m) => m.subject))}`);
+  assert.ok(refusal[0].html.includes('the daily gift run tries again on 2026-12-12'), refusal[0].html);
+  const paid = toStudio().filter((m) => m.subject.startsWith('Gift paid'));
+  assert.equal(paid.length, 1, 'no Gift paid email after the refused card');
+  assert.ok(paid[0].html.includes('Recipient email will be sent on 2026-12-12. The gift card could not be made yet'), paid[0].html);
+
+  squareRefuses = '';
+  assert.deepEqual(await sendDueGifts(env, new Date('2026-12-12T13:00:00Z')), { due: 1, sent: 1 });
+  assert.ok(toRecipient()[0].text?.includes(`Your gift card number: ${GAN}`));
+});
+
 // Bug this guards (#24 item 5): the gift card change leaking into Gift a Subscription.
 test('a paid Gift a Subscription keeps its email and makes no gift card', async () => {
   giftOrder('O-sub', '', { fothy_kind: 'gift_subscription' });
