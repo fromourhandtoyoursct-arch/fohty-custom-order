@@ -21,6 +21,9 @@ const subs = new Hono<{ Bindings: Env; Variables: HonoVars }>();
 /** Shown when the contact form's Turnstile check fails (server banner and client guard). */
 const CONTACT_BOT_CHECK = 'We could not confirm this came from a person. Please complete the security check, then send again.';
 
+/** Shown when the contact form's email, or a gift buyer's email, fails EMAIL_RE. */
+export const INVALID_EMAIL = "That email address doesn't look right. Please double-check it.";
+
 /** The email check shared by the contact form and both gift forms (buyer and recipient). */
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
@@ -535,7 +538,7 @@ function giftBannerFor(state: string) {
     return html`<div class="subs-contact-banner subs-contact-banner-err" style="max-width:560px;margin:0 auto 18px;">Please fill in your name, your email, the recipient's name, and their email.</div>`;
   }
   if (state === 'invalid_buyer_email') {
-    return html`<div class="subs-contact-banner subs-contact-banner-err" style="max-width:560px;margin:0 auto 18px;">That email address doesn't look right. Please double-check it.</div>`;
+    return html`<div class="subs-contact-banner subs-contact-banner-err" style="max-width:560px;margin:0 auto 18px;">${INVALID_EMAIL}</div>`;
   }
   if (state === 'invalid_email') {
     return html`<div class="subs-contact-banner subs-contact-banner-err" style="max-width:560px;margin:0 auto 18px;">That recipient email address doesn't look right. Please double-check it.</div>`;
@@ -557,7 +560,7 @@ function contactBannerFor(state: string) {
     return html`<div class="subs-contact-banner subs-contact-banner-err">Please fill in your name, email, and message.</div>`;
   }
   if (state === 'invalid_email') {
-    return html`<div class="subs-contact-banner subs-contact-banner-err">That email address doesn't look right. Please double-check it.</div>`;
+    return html`<div class="subs-contact-banner subs-contact-banner-err">${INVALID_EMAIL}</div>`;
   }
   if (state === 'rate_limited') {
     return html`<div class="subs-contact-banner subs-contact-banner-err">You've sent a lot of messages recently. Please try again in an hour or email us directly.</div>`;

@@ -14,6 +14,8 @@ import { memoryDb } from './helpers/memory-db.ts';
 type App = { request: (path: string, init: RequestInit, env: object, ctx: object) => Promise<Response> };
 let customOrder: App;
 let subs: App;
+/** The INVALID_EMAIL constant subscriptions.tsx exports for both invalid-email banners. */
+let subsInvalidEmail: unknown;
 
 const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const RESEND = 'https://api.resend.com/emails';
@@ -46,10 +48,12 @@ before(async () => {
   const load = async (name: string) => {
     const file = out.outputFiles.find((f) => f.path.endsWith(`${name}.js`));
     assert.ok(file, `no bundle for ${name}`);
-    return (await import(`data:text/javascript;base64,${Buffer.from(file.text).toString('base64')}`)).default as App;
+    return await import(`data:text/javascript;base64,${Buffer.from(file.text).toString('base64')}`);
   };
-  customOrder = await load('custom-order');
-  subs = await load('subscriptions');
+  customOrder = (await load('custom-order')).default as App;
+  const subsModule = await load('subscriptions');
+  subs = subsModule.default as App;
+  subsInvalidEmail = subsModule.INVALID_EMAIL;
   console.warn = () => {};
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
@@ -286,9 +290,15 @@ test('gift purchase: missing or invalid buyer email is refused before Square, wi
   const bad = await call(subs, '/gift', post({ ...GIFT, sender_email: 'ana@example' }), {});
   assert.equal(bad.res.headers.get('location'), '/subscriptions?gift=invalid_buyer_email#gift');
   assert.equal(squareLinks.length, 0, 'no payment link for a refused gift');
-  const banner = (await (await call(subs, '/?gift=invalid_buyer_email', {}, {})).res.text())
-    .match(/<div class="subs-contact-banner subs-contact-banner-err"[^>]*>([^<]*)</)?.[1];
+  // The banner text is escaped HTML: hono writes the apostrophe as &#39;.
+  const errBanner = async (query: string) => (await (await call(subs, `/?${query}`, {}, {})).res.text())
+    .match(/<div class="subs-contact-banner subs-contact-banner-err"[^>]*>([^<]*)</)?.[1]?.replace(/&#39;/g, "'");
+  const banner = await errBanner('gift=invalid_buyer_email');
   assert.equal(banner, "That email address doesn't look right. Please double-check it.");
+  // Catches (#0 F1): either invalid-email banner typing its own copy of the sentence rather
+  // than rendering the one exported INVALID_EMAIL, so an edit to one leaves the other different.
+  assert.equal(subsInvalidEmail, banner, 'INVALID_EMAIL holds the shared wording');
+  assert.equal(await errBanner('contact=invalid_email'), subsInvalidEmail, 'contact invalid_email banner');
   const missingBanner = (await (await call(subs, '/?gift=missing', {}, {})).res.text())
     .match(/<div class="subs-contact-banner subs-contact-banner-err"[^>]*>([^<]*)</)?.[1];
   assert.equal(missingBanner, "Please fill in your name, your email, the recipient's name, and their email.");
