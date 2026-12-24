@@ -223,13 +223,14 @@ test('paid order webhook: one "Paid order" alert with total, first name, items a
   assert.deepEqual(mails.map((m) => m.to), [['ana@example.test']]);
 });
 
-// Issue #9: catches the buyer's order confirmation subject carrying an em dash.
+// Issue #9: catches the buyer's order confirmation subject carrying an em dash. Since #23
+// the buyer's thank-you (src/lib/buyer-emails.ts) is the one confirmation a set order gets.
 test('paid order webhook: the order confirmation subject has no em dash', async () => {
   await call('webhooks-square', '/api/webhooks/square', hook('payment.updated', { payment: { id: 'PAY2', order_id: 'ORD1', status: 'COMPLETED' } }), {}, (sql) => {
     sql.exec(`INSERT INTO carts (id, email, subtotal_cents) VALUES ('cart1', 'ana@example.test', 4999)`);
     sql.exec(`INSERT INTO checkout_attempts (idempotency_key, cart_id, cart_version, square_order_id) VALUES ('k1', 'cart1', 1, 'ORD1')`);
   });
-  assert.deepEqual(mails.map((m) => m.subject), ['Thanks for your order: From Our Hand To Yours']);
+  assert.deepEqual(mails.map((m) => m.subject), ['Thank you for your purchase']);
 });
 
 // Catches: a Square subscription activation telling nobody at the studio.

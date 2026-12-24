@@ -3,7 +3,7 @@ import { acquireEvent, markEventFailed, markEventProcessed, verifySquareSignatur
 import { refreshCatalog } from '../lib/catalog';
 import { activateGiftCardsForOrder } from '../lib/giftcards';
 import { safeLog } from '../lib/redact';
-import { sendEmail } from '../lib/email';
+import { sendBuyerThankYou } from '../lib/buyer-emails';
 import { formatMoneyCents } from '../lib/money';
 import { sendGiftForOrder } from '../lib/gift-delivery';
 import { markGiftPurchasePaid } from '../lib/gift-purchases';
@@ -148,7 +148,7 @@ async function handleOrderEvent(env: Env, event: SquareWebhookEvent): Promise<st
 }
 
 interface PaymentEventObject {
-  payment?: { id?: string; order_id?: string; status?: string; receipt_url?: string; reference_id?: string };
+  payment?: { id?: string; order_id?: string; status?: string; receipt_url?: string; reference_id?: string; buyer_email_address?: string };
 }
 
 async function handlePaymentEvent(env: Env, event: SquareWebhookEvent): Promise<void> {
@@ -157,8 +157,9 @@ async function handlePaymentEvent(env: Env, event: SquareWebhookEvent): Promise<
   if (!payment) return;
   if (payment.status === 'COMPLETED' && payment.order_id) {
     // Claim the transition from non-completed → completed. Only the first webhook
-    // that flips the row should send the buyer email — guarantees one-shot delivery
-    // across Square's at-least-once retries.
+    // that flips the row sends the quiz emails or the "Paid order" alert, which guarantees
+    // one-shot delivery across Square's at-least-once retries. The buyer's thank-you
+    // has its own claim (buyer_emails), so a retry after its failed send still sends it.
     const claimed = await env.DB.prepare(
       `UPDATE checkout_attempts
          SET status = 'completed', square_order_id = ?, updated_at = unixepoch()
@@ -192,14 +193,15 @@ async function handlePaymentEvent(env: Env, event: SquareWebhookEvent): Promise<
         safeLog('webhook.quiz_emails.failed', { order_id: payment.order_id, error: err instanceof Error ? err.message : String(err) })
       );
     } else if (claimed?.cart_id) {
-      await sendOrderConfirmation(env, claimed.cart_id, payment.order_id, payment.receipt_url).catch((err) =>
-        safeLog('webhook.order_confirmation.failed', { order_id: payment.order_id, error: err instanceof Error ? err.message : String(err) })
-      );
       // Phone alert once per paid order (the claim above); a failed alert never fails the webhook.
       await sendPaidOrderAlert(env, payment.order_id).catch((err) =>
         safeLog('webhook.order_alert.failed', { order_id: payment.order_id, error: err instanceof Error ? err.message : String(err) })
       );
     }
+
+    // The buyer's "Thank you for your purchase" for a gift, set or custom order, once per
+    // order (src/lib/buyer-emails.ts). Last, as a failed send throws so Square retries.
+    await sendBuyerThankYou(env, { ...payment, order_id: payment.order_id }, new Date());
   }
 }
 
@@ -230,42 +232,6 @@ async function sendPaidOrderAlert(env: Env, orderId: string): Promise<void> {
     url: squareOrderUrl(orderId),
     urlTitle: 'Open in Square',
   });
-}
-
-async function sendOrderConfirmation(env: Env, cartId: string, orderId: string, receiptUrl: string | undefined): Promise<void> {
-  const row = await env.DB.prepare(
-    `SELECT email, subtotal_cents FROM carts WHERE id = ?`
-  ).bind(cartId).first<{ email: string | null; subtotal_cents: number | null }>();
-  if (!row?.email) {
-    safeLog('webhook.order_confirmation.skipped', { reason: 'no_buyer_email', cart_id: cartId, order_id: orderId });
-    return;
-  }
-  const subtotalLine = row.subtotal_cents
-    ? `<p style="font-size:15px;margin:8px 0;"><strong>Subtotal:</strong> ${formatMoneyCents(row.subtotal_cents)} (tax + shipping calculated at checkout)</p>`
-    : '';
-  const subject = 'Thanks for your order: From Our Hand To Yours';
-  const html = `<!DOCTYPE html><html><body style="font-family:Helvetica,Arial,sans-serif;color:#2c4a38;background:#F5F0E8;padding:40px;">
-    <table style="max-width:560px;margin:0 auto;background:#fefdfb;border-radius:12px;padding:32px;border:1px solid #b8d4c4;">
-      <tr><td>
-        <h1 style="font-family:Georgia,serif;font-size:24px;margin:0 0 16px;color:#2c4a38;">Your order is confirmed</h1>
-        <p style="font-size:15px;line-height:1.55;">We've got it from here. Your set is being handcrafted and will ship soon. You'll receive a tracking note as soon as it leaves the studio.</p>
-        ${subtotalLine}
-        <p style="font-size:13px;color:#5a7a68;margin:8px 0;"><strong>Order reference:</strong> ${escapeHtml(orderId)}</p>
-        ${receiptUrl ? `<p style="text-align:center;margin:24px 0;"><a href="${escapeAttr(receiptUrl)}" style="display:inline-block;background:#96c8aa;color:#fefdfb;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:500;">View Square receipt</a></p>` : ''}
-        <hr style="border:none;border-top:1px solid #b8d4c4;margin:24px 0;">
-        <p style="font-size:13px;color:#8aa898;font-style:italic;">With love,<br>From Our Hand To Yours</p>
-      </td></tr>
-    </table>
-  </body></html>`;
-  const text = `Thanks for your order. Order reference: ${orderId}. ${receiptUrl ? `Receipt: ${receiptUrl}` : ''}\n\nWith love,\nFrom Our Hand To Yours`;
-  await sendEmail(env, { to: row.email, subject, html, text });
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-function escapeAttr(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 }
 
 interface SubscriptionEventObject {
