@@ -6,7 +6,7 @@
 import { Hono } from 'hono';
 import { html } from 'hono/html';
 import { Layout } from '../views/layout';
-import { ORDER_STATUSES, customOrderStatusLabel, isOrderStatus, isStudioUser, setOrderStatus, studioOrders, type OrderRow } from '../lib/admin';
+import { ORDER_STATUSES, customOrderStatusLabel, isConfirmable, isOrderStatus, isStudioUser, setOrderStatus, studioOrders, type OrderRow } from '../lib/admin';
 import { MAX_PHOTOS, photoKey, photoView, savedPhotos } from '../lib/order-photos';
 import { XLSX_TYPE, xlsx } from '../lib/xlsx';
 import { csrfToken } from '../lib/csrf';
@@ -87,7 +87,7 @@ function renderOrder(o: OrderRow, token: string, filter: string, saved: Map<stri
           </label>
           <button type="submit" class="btn btn-secondary btn-sm">Make pay link</button>
         </form>
-        ${o.confirmed_at === null && (o.status === 'new' || o.status === 'in-progress') ? html`<form class="adm-status" method="post" action="/admin/orders/${encodeURIComponent(o.id)}/confirm">
+        ${isConfirmable(o) ? html`<form class="adm-status" method="post" action="/admin/orders/${encodeURIComponent(o.id)}/confirm">
           <input type="hidden" name="_csrf" value="${token}">
           <label>Price in dollars
             <input type="text" name="price" inputmode="decimal" required pattern="\\d{1,5}(\\.\\d{2})?" placeholder="65.00">
@@ -181,7 +181,7 @@ admin.get('/orders.xlsx', async (c) => {
   const orders = await studioOrders(c.env.DB, c.get('user_id'), filter);
   if (!orders) return c.notFound();
   // The labels come from a blank order, so a filter with no orders still downloads the header row.
-  const header = ['Status', ...orderFields({ id: '', brief_json: '{}', created_at: 0, status: 'new', confirmed_at: null, paid_at: null }).map(([label]) => label)];
+  const header = ['Status', ...orderFields({ id: '', brief_json: '{}', created_at: 0, status: 'new', confirmed_at: null, paid_at: null, closed_at: null }).map(([label]) => label)];
   const rows = orders.map((o) => [customOrderStatusLabel(o.status), ...orderFields(o).map(([, value]) => value)]);
   c.header('Cache-Control', 'no-store');
   c.header('Content-Type', XLSX_TYPE);
@@ -240,8 +240,8 @@ admin.post('/orders/:id/pay-link', async (c) => {
 });
 
 /**
- * POST /admin/orders/:id/confirm: the studio's Confirm on a New or In progress order, with its
- * price and ship-by date (src/lib/custom-orders.ts confirmCustomOrder): makes the Square pay link
+ * POST /admin/orders/:id/confirm: the studio's Confirm on a New or In progress order, or one the
+ * sweep closed unpaid, with its price and ship-by date (src/lib/custom-orders.ts confirmCustomOrder): makes the Square pay link
  * and emails the buyer the confirmation, once per order. Anyone but the studio, or a missing
  * order, gets the plain 404; every other outcome says what was and was not done.
  */
@@ -266,7 +266,7 @@ admin.post('/orders/:id/confirm', async (c) => {
   switch (r.kind) {
     case 'bad-price': return page(400, html`<p class="adm-empty">Type the price in dollars, like 65 or 65.00. Nothing was confirmed or sent.</p>`);
     case 'bad-date': return page(400, html`<p class="adm-empty">Pick a ship-by date from today on. Nothing was confirmed or sent.</p>`);
-    case 'not-open': return page(409, html`<p class="adm-empty">This order was already confirmed, or is not New or In progress, so it was not confirmed again. Nothing was sent.</p>`);
+    case 'not-open': return page(409, html`<p class="adm-empty">This order was already confirmed, or is not New, In progress or closed unpaid, so it was not confirmed again. Nothing was sent.</p>`);
     case 'square-failed': return page(502, html`<p class="adm-empty">Square could not make the pay link. Nothing was confirmed or sent; try again.</p>`);
     case 'email-failed': return page(502, html`<p class="adm-empty">Confirmed and the pay link was made, but the email to ${r.email} did not send. Send the buyer this link:</p>${link(r.url)}`);
     case 'sent': return page(200, html`<p>Confirmed at ${formatMoneyCents(r.cents)}, ships by ${longDate(r.shipBy)}. The confirmation email with this pay link went to ${r.email}:</p>${link(r.url)}`);

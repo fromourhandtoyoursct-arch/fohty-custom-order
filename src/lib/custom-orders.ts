@@ -1,11 +1,11 @@
-import { isStudioUser, orderStatus } from './admin';
+import { isConfirmable, isStudioUser, orderStatus, STUDIO_EMAIL } from './admin';
 import { alertFirstName } from './alerts';
 import { buyerEmailHtml, longDate, P_STYLE, SIGN_OFF_TEXT } from './buyer-emails';
 import { escapeAttr, escapeHtml, sendEmail } from './email';
 import { parseDeliverOn } from './gift-delivery';
 import { formatMoneyCents } from './money';
-import { squareFetch } from './square';
-import { easternDate } from './version';
+import { SquareApiError, squareFetch } from './square';
+import { easternDate, formatEastern } from './version';
 import type { Env } from '../types';
 
 /**
@@ -100,10 +100,11 @@ export type ConfirmResult =
   | { kind: 'sent'; url: string; email: string; cents: number; shipBy: string };
 
 /**
- * The studio's Confirm on a New or In progress custom order (#26): saves the price and ship-by
+ * The studio's Confirm on a New or In progress custom order, or one the sweep closed unpaid
+ * (isConfirmable, which then gets a new link) (#26): saves the price and ship-by
  * date, makes the order's Square payment link and emails the buyer the approved confirmation.
  * Not the studio, or no such order: not-found, nothing saved. The order is claimed (confirmed_at
- * set only where it is still empty and the status is still the one read) before Square is called,
+ * set only where it, closed_at and the status are still the ones read) before Square is called,
  * so a second press, two at once, or a press after the status dropdown set it back to In progress
  * makes no second link and sends no second email. A Square failure releases the claim; a failed
  * email is reported with the link, which stays made.
@@ -112,21 +113,25 @@ export async function confirmCustomOrder(
   env: Env, userId: number | null | undefined, id: string, priceText: string, shipByText: string, now: Date
 ): Promise<ConfirmResult> {
   if (!(await isStudioUser(env.DB, userId))) return { kind: 'not-found' };
-  const order = await env.DB.prepare(`SELECT id, email, status, brief_json, confirmed_at FROM custom_orders WHERE id = ?`)
-    .bind(id).first<{ id: string; email: string; status: string; brief_json: string; confirmed_at: number | null }>();
+  const order = await env.DB.prepare(
+    `SELECT id, email, status, brief_json, price_cents, ship_by, confirmed_at, reminded_at, closed_at FROM custom_orders WHERE id = ?`
+  ).bind(id).first<{
+    id: string; email: string; status: string; brief_json: string; price_cents: number | null; ship_by: string | null;
+    confirmed_at: number | null; reminded_at: number | null; closed_at: number | null;
+  }>();
   if (!order) return { kind: 'not-found' };
-  const status = orderStatus(order.status);
-  if (order.confirmed_at !== null || (status !== 'new' && status !== 'in-progress')) return { kind: 'not-open' };
+  if (!isConfirmable({ ...order, status: orderStatus(order.status) })) return { kind: 'not-open' };
   const cents = parseDollarsToCents(priceText);
   if (cents === null) return { kind: 'bad-price' };
   const shipBy = parseDeliverOn(shipByText);
   if (shipBy === null || shipBy < easternDate(now)) return { kind: 'bad-date' };
 
   const confirmedAt = Math.floor(now.getTime() / 1000);
+  // A closed order is claimed by its closed_at, which the claim clears with its reminded_at.
   const claim = await env.DB.prepare(
-    `UPDATE custom_orders SET status = 'confirmed', price_cents = ?, ship_by = ?, confirmed_at = ?
-       WHERE id = ? AND status = ? AND confirmed_at IS NULL RETURNING id`
-  ).bind(cents, shipBy, confirmedAt, order.id, order.status).first<{ id: string }>();
+    `UPDATE custom_orders SET status = 'confirmed', price_cents = ?, ship_by = ?, confirmed_at = ?, reminded_at = NULL, closed_at = NULL
+       WHERE id = ? AND status = ? AND confirmed_at IS ? AND closed_at IS ? RETURNING id`
+  ).bind(cents, shipBy, confirmedAt, order.id, order.status, order.confirmed_at, order.closed_at).first<{ id: string }>();
   if (!claim) return { kind: 'not-open' };
 
   let link: { url: string; id: string; orderId: string };
@@ -135,8 +140,8 @@ export async function confirmCustomOrder(
   } catch (err) {
     console.warn('custom_order.confirm.square_failed', { order_id: order.id, error: err instanceof Error ? err.message : String(err) });
     await env.DB.prepare(
-      `UPDATE custom_orders SET status = ?, price_cents = NULL, ship_by = NULL, confirmed_at = NULL WHERE id = ?`
-    ).bind(order.status, order.id).run();
+      `UPDATE custom_orders SET status = ?, price_cents = ?, ship_by = ?, confirmed_at = ?, reminded_at = ?, closed_at = ? WHERE id = ?`
+    ).bind(order.status, order.price_cents, order.ship_by, order.confirmed_at, order.reminded_at, order.closed_at, order.id).run();
     return { kind: 'square-failed' };
   }
   await env.DB.prepare(`UPDATE custom_orders SET payment_link_id = ?, square_order_id = ? WHERE id = ?`)
@@ -184,4 +189,132 @@ export function confirmedEmail(firstName: string, cents: number, shipBy: string,
         ${p(last)}`);
   const text = [...lines, `${pay} ${url}`, last, SIGN_OFF_TEXT].join('\n\n');
   return { subject, html, text };
+}
+
+/** Email 3 of #26's approved wording, word for word: "After 24 hours, if not paid". openUntil is the day and time. */
+export function reminderEmail(firstName: string, openUntil: string, url: string): { subject: string; html: string; text: string } {
+  const subject = 'Your custom set is waiting for you';
+  const first = [`Hi${firstName ? ` ${firstName}` : ''},`, 'A friendly reminder that your custom set is confirmed and waiting for payment.'];
+  const open = `Your payment link is open until ${openUntil}:`;
+  const last = 'Questions? Just reply to this email.';
+  const p = (l: string) => `<p style="${P_STYLE}">${escapeHtml(l)}</p>`;
+  const html = buyerEmailHtml(subject, `${first.map(p).join('\n        ')}
+        <p style="${P_STYLE}">${escapeHtml(open)} <a href="${escapeAttr(url)}" style="color:#5C8B6E;">Pay for my set</a></p>
+        ${p(last)}`);
+  const text = [...first, `${open} ${url}`, last, SIGN_OFF_TEXT].join('\n\n');
+  return { subject, html, text };
+}
+
+/** Email 4 of #26's approved wording, word for word: "After 48 hours, if not paid". */
+export function closedEmail(firstName: string): { subject: string; html: string; text: string } {
+  const subject = 'Your custom order has closed';
+  const lines = [
+    `Hi${firstName ? ` ${firstName}` : ''},`,
+    'We did not receive payment for your custom set, so the order has closed. You have not been charged.',
+    'Still want it? Just reply to this email and we will check our schedule and send you a new link.',
+  ];
+  const html = buyerEmailHtml(subject, lines.map((l) => `<p style="${P_STYLE}">${escapeHtml(l)}</p>`).join('\n        '));
+  return { subject, html, text: [...lines, SIGN_OFF_TEXT].join('\n\n') };
+}
+
+const REMIND_AFTER_SEC = 24 * 3600;
+const CLOSE_AFTER_SEC = 48 * 3600;
+/**
+ * The statuses of a confirmed order the sweep still reminds and closes: Confirmed, or New and In progress,
+ * which the studio's dropdown can set on it while its link stays live. Paid, Closed, Done and Spam are left.
+ */
+const SWEPT_STATUSES = `status IN ('new', 'in-progress', 'confirmed')`;
+
+/** A Square order reads as paid once it is completed or carries a tender (a payment Square took). */
+function squareOrderPaid(order: { state?: string; tenders?: unknown[] } | undefined): boolean {
+  return order?.state === 'COMPLETED' || (order?.tenders?.length ?? 0) > 0;
+}
+
+/**
+ * Cron, hourly (src/index.ts): each confirmed, unpaid custom order 24 hours after its Confirm gets one
+ * reminder (email 3, claimed by reminded_at); at 48 hours its Square payment link is deleted, which is
+ * what stops a late payment, then the order shows Closed (closed_at) and the buyer gets email 4. The
+ * Square order is read first: one that reads as paid, or cannot be read, is left alone. A link Square
+ * refuses to delete leaves the order open and emails the studio; the next hour tries again. A link
+ * already gone (404) counts as deleted. A confirmed order the status dropdown set back to New or In
+ * progress (SWEPT_STATUSES) is swept too, as its link is still live.
+ * The buyer's replies (both emails say "just reply") go to the studio.
+ */
+export async function sweepCustomOrders(env: Env, now: Date): Promise<{ scanned: number; reminded: number; closed: number; failed: number }> {
+  const nowSec = Math.floor(now.getTime() / 1000);
+  const rows = await env.DB.prepare(
+    `SELECT id, email, brief_json, payment_link_id, square_order_id, confirmed_at, reminded_at FROM custom_orders
+       WHERE ${SWEPT_STATUSES} AND paid_at IS NULL AND closed_at IS NULL
+         AND payment_link_id IS NOT NULL AND square_order_id IS NOT NULL AND confirmed_at <= ?
+       ORDER BY confirmed_at ASC LIMIT 50`
+  ).bind(nowSec - REMIND_AFTER_SEC).all<{
+    id: string; email: string; brief_json: string; payment_link_id: string; square_order_id: string; confirmed_at: number; reminded_at: number | null;
+  }>();
+  const list = rows.results ?? [];
+  let reminded = 0;
+  let closed = 0;
+  let failed = 0;
+  for (const o of list) {
+    const due = o.confirmed_at <= nowSec - CLOSE_AFTER_SEC;
+    if (!due && o.reminded_at !== null) continue;
+    const error = (err: unknown) => (err instanceof Error ? err.message : String(err));
+    let paid: boolean;
+    try {
+      paid = squareOrderPaid((await squareFetch<{ order?: { state?: string; tenders?: unknown[] } }>(env, `/v2/orders/${encodeURIComponent(o.square_order_id)}`)).order);
+    } catch (err) {
+      console.warn('custom_order.sweep.order_read_failed', { order_id: o.id, error: error(err) });
+      failed += 1;
+      continue;
+    }
+    // Paid: the payment webhook marks it Paid; the sweep never reminds or closes it.
+    if (paid) continue;
+    const firstName = alertFirstName(readBrief(o.brief_json).name);
+
+    if (due) {
+      try {
+        await squareFetch(env, `/v2/online-checkout/payment-links/${encodeURIComponent(o.payment_link_id)}`, { method: 'DELETE' });
+      } catch (err) {
+        // 404: the link is already gone (the studio deleted it in Square, as the alert below offers), so it closes.
+        const gone = err instanceof SquareApiError && err.status === 404;
+        if (!gone) {
+          console.warn('custom_order.sweep.link_delete_failed', { order_id: o.id, error: error(err) });
+          failed += 1;
+          await sendEmail(env, {
+            to: STUDIO_EMAIL,
+            subject: `Custom order ${o.id} could not be closed`,
+            html: `<p>Custom order <code>${escapeHtml(o.id)}</code> is 48 hours past its Confirm and unpaid, but Square would not delete its payment link <code>${escapeHtml(o.payment_link_id)}</code>, so the buyer can still pay and the order stays open. The sweep tries again each hour; you can also delete the link in Square.</p>
+           <p>Error: ${escapeHtml(error(err))}</p>`,
+          });
+          continue;
+        }
+      }
+      const claim = await env.DB.prepare(
+        `UPDATE custom_orders SET status = 'closed', closed_at = ? WHERE id = ? AND ${SWEPT_STATUSES} AND paid_at IS NULL AND closed_at IS NULL RETURNING id`
+      ).bind(nowSec, o.id).first();
+      if (!claim) continue;
+      const res = await sendEmail(env, { to: o.email, replyTo: STUDIO_EMAIL, ...closedEmail(firstName) });
+      if (res.ok) closed += 1;
+      else failed += 1;
+      continue;
+    }
+
+    let url: string | undefined;
+    try {
+      url = (await squareFetch<{ payment_link?: { url?: string } }>(env, `/v2/online-checkout/payment-links/${encodeURIComponent(o.payment_link_id)}`)).payment_link?.url;
+      if (!url) throw new Error('square payment link: no url in the response');
+    } catch (err) {
+      console.warn('custom_order.sweep.link_read_failed', { order_id: o.id, error: error(err) });
+      failed += 1;
+      continue;
+    }
+    const claim = await env.DB.prepare(
+      `UPDATE custom_orders SET reminded_at = ? WHERE id = ? AND ${SWEPT_STATUSES} AND reminded_at IS NULL AND paid_at IS NULL RETURNING id`
+    ).bind(nowSec, o.id).first();
+    if (!claim) continue;
+    const openUntil = formatEastern(new Date((o.confirmed_at + CLOSE_AFTER_SEC) * 1000));
+    const res = await sendEmail(env, { to: o.email, replyTo: STUDIO_EMAIL, ...reminderEmail(firstName, openUntil, url) });
+    if (res.ok) reminded += 1;
+    else failed += 1;
+  }
+  return { scanned: list.length, reminded, closed, failed };
 }

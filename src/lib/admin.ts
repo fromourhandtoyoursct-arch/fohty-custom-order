@@ -33,9 +33,18 @@ export function customOrderStatusLabel(saved: unknown): string {
 
 /**
  * confirmed_at: when the studio confirmed it (src/lib/custom-orders.ts confirmCustomOrder), null before;
- * paid_at: when its pay link was paid (markCustomOrderPaid), null before.
+ * paid_at: when its pay link was paid (markCustomOrderPaid), null before; closed_at: when the hourly
+ * sweep closed it unpaid (sweepCustomOrders), null before and after a new Confirm.
  */
-export interface OrderRow { id: string; brief_json: string; created_at: number; status: OrderStatus; confirmed_at: number | null; paid_at: number | null }
+export interface OrderRow { id: string; brief_json: string; created_at: number; status: OrderStatus; confirmed_at: number | null; paid_at: number | null; closed_at: number | null }
+
+/**
+ * True when the studio may Confirm the order: New or In progress and never confirmed, or closed
+ * unpaid by the sweep (its pay link deleted), which a new Confirm reopens with a new link.
+ */
+export function isConfirmable(o: { status: OrderStatus; confirmed_at: number | null; closed_at: number | null }): boolean {
+  return o.confirmed_at === null ? o.status === 'new' || o.status === 'in-progress' : o.status === 'closed' && o.closed_at !== null;
+}
 
 /** True only when the signed-in user id belongs to the studio account. */
 export async function isStudioUser(db: D1Database, userId: number | null | undefined): Promise<boolean> {
@@ -56,7 +65,7 @@ export async function studioOrders(
 ): Promise<OrderRow[] | null> {
   if (!(await isStudioUser(db, userId))) return null;
   const rows = await db.prepare(
-    `SELECT id, status, brief_json, created_at, confirmed_at, paid_at FROM custom_orders ORDER BY created_at DESC, rowid DESC`
+    `SELECT id, status, brief_json, created_at, confirmed_at, paid_at, closed_at FROM custom_orders ORDER BY created_at DESC, rowid DESC`
   ).all<Omit<OrderRow, 'status'> & { status: unknown }>();
   const orders = (rows.results ?? []).map((r) => ({ ...r, status: orderStatus(r.status) }));
   return isOrderStatus(filter)

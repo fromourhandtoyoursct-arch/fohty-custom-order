@@ -1,7 +1,7 @@
 // The studio's Confirm on /admin/orders (#26, slice 2): a price and ship-by date make one Square pay
 // link for the custom order and one confirmation email in the approved wording, once per order, and
 // only for the studio; the paid event for it (slice 3) sends the approved paid thank-you once and shows
-// the order Paid. Runs through the whole Worker (session, CSRF) over the in-memory D1 with the
+// the order Paid; the hourly sweep (slice 4) reminds at 24 hours and closes at 48. Runs through the whole Worker (session, CSRF) over the in-memory D1 with the
 // real migrations, with Square and Resend stubbed. Imports the loader hooks first, so it also runs
 // alone with `node --test`.
 import '../scripts/ts-hooks.mjs';
@@ -24,7 +24,11 @@ const ctx = { waitUntil() {}, passThroughOnException() {}, props: {} } as unknow
 
 /** Bodies POSTed to Square's payment-links endpoint. */
 let linkBodies: { order: Record<string, unknown> & { metadata: Record<string, string> } }[] = [];
-let mails: { to: string[]; subject: string; text?: string; html?: string }[] = [];
+let mails: { to: string[]; subject: string; text?: string; html?: string; reply_to?: string }[] = [];
+/** DELETEs of the payment link, Square's answer to them (400 refused, 404 already gone), and whether the Square order reads as paid. */
+let linkDeletes = 0;
+let deleteStatus = 200;
+let squarePaid = false;
 let sql: DatabaseSync;
 let env: Record<string, unknown>;
 
@@ -42,10 +46,18 @@ before(() => {
       linkBodies.push(JSON.parse(String(init?.body ?? '{}')));
       return Response.json({ payment_link: { id: 'PL1', url: LINK_URL, order_id: 'SQ-CUSTOM-1' } });
     }
-    // The Square order the pay link made, as GET /v2/orders/:id returns it once paid.
+    if (url.pathname === '/v2/online-checkout/payment-links/PL1') {
+      if (init?.method === 'DELETE') {
+        linkDeletes += 1;
+        if (deleteStatus !== 200) return Response.json({ errors: [{ category: 'INVALID_REQUEST_ERROR', code: 'BAD_REQUEST', detail: 'refused' }] }, { status: deleteStatus });
+        return Response.json({ deleted_payment_link_id: 'PL1', cancelled_order_id: 'SQ-CUSTOM-1' });
+      }
+      return Response.json({ payment_link: { id: 'PL1', url: LINK_URL, order_id: 'SQ-CUSTOM-1' } });
+    }
+    // The Square order the pay link made, as GET /v2/orders/:id returns it unpaid (OPEN, no tenders) or paid.
     if (url.pathname === '/v2/orders/SQ-CUSTOM-1') {
       return Response.json({ order: {
-        id: 'SQ-CUSTOM-1', state: 'COMPLETED', total_money: { amount: 6890, currency: 'USD' },
+        id: 'SQ-CUSTOM-1', state: squarePaid ? 'COMPLETED' : 'OPEN', total_money: { amount: 6890, currency: 'USD' },
         line_items: [{ name: 'Custom set', quantity: '1' }],
         metadata: { fothy_kind: 'custom_order', fothy_custom_order_id: 'FOTHY-CO-ABC' },
       } });
@@ -65,6 +77,9 @@ after(() => {
 beforeEach(() => {
   linkBodies = [];
   mails = [];
+  linkDeletes = 0;
+  deleteStatus = 200;
+  squarePaid = false;
   const m = memoryDb();
   sql = m.sql;
   env = {
@@ -173,6 +188,7 @@ test('a confirmed order set back to In progress gets no Confirm form and no seco
 /** A signed payment.updated for the confirmed order's Square order, each with a new event id as Square's repeats have. */
 let eventSeq = 0;
 async function paid() {
+  squarePaid = true;
   const body = JSON.stringify({
     merchant_id: 'M1', type: 'payment.updated', event_id: `ev-${++eventSeq}`, created_at: '2026-12-25T17:02:11.000Z',
     data: { type: 'payment', id: 'PAY-1', object: { payment: {
@@ -231,4 +247,154 @@ test('a signed-out visitor and a signed-in customer cannot confirm: nothing save
   assert.deepEqual(savedOrder(), before);
   assert.equal(linkBodies.length, 0);
   assert.equal(mails.length, 0);
+});
+
+/** Confirmed at noon Eastern on Dec 25, 2026 (17:00 UTC), so its link is open until Dec 27, 12:00 PM EST. */
+const CONFIRMED_SEC = Date.UTC(2026, 11, 25, 17, 0, 0) / 1000;
+const HOUR = 3600_000;
+
+/** The studio's Confirm, then confirmed_at moved to CONFIRMED_SEC so the sweep's clock is fixed; returns the studio session. */
+async function confirmedOrder(): Promise<string> {
+  const studio = await signIn(STUDIO_EMAIL);
+  assert.equal((await confirm(studio)).status, 200);
+  sql.prepare(`UPDATE custom_orders SET confirmed_at = ? WHERE id = 'FOTHY-CO-ABC'`).run(CONFIRMED_SEC);
+  mails = [];
+  return studio;
+}
+
+/** The Worker's hourly cron (src/index.ts scheduled(), '0 * * * *') at hours after the Confirm, its waitUntil jobs awaited. */
+async function sweepAt(hours: number) {
+  const jobs: Promise<unknown>[] = [];
+  const cronCtx = { waitUntil: (p: Promise<unknown>) => jobs.push(p), passThroughOnException() {}, props: {} } as unknown as ExecutionContext;
+  await worker.scheduled!({ cron: '0 * * * *', scheduledTime: CONFIRMED_SEC * 1000 + hours * HOUR } as ScheduledController, env as never, cronCtx);
+  await Promise.all(jobs);
+}
+
+function sweptOrder() {
+  return sql.prepare(`SELECT status, reminded_at, closed_at FROM custom_orders WHERE id = 'FOTHY-CO-ABC'`).get() as { status: string; reminded_at: number | null; closed_at: number | null };
+}
+
+// Catches: the hourly cron not running the custom order sweep, no reminder 24 hours after Confirm, a
+// reminder off the approved wording or without the link and its close time, and a second reminder the next hour.
+test('the hourly cron 24 hours after Confirm sends one approved reminder; the next hour sends none', async () => {
+  await confirmedOrder();
+  await sweepAt(23);
+  assert.equal(mails.length, 0, 'nothing before 24 hours');
+  await sweepAt(24);
+  assert.equal(mails.length, 1);
+  assert.deepEqual(mails[0].to, [BUYER]);
+  assert.equal(mails[0].reply_to, STUDIO_EMAIL, '"just reply" reaches the studio');
+  assert.equal(mails[0].subject, 'Your custom set is waiting for you');
+  assert.equal(mails[0].text, [
+    'Hi Casey,',
+    'A friendly reminder that your custom set is confirmed and waiting for payment.',
+    `Your payment link is open until Dec 27, 2026 12:00 PM EST: ${LINK_URL}`,
+    'Questions? Just reply to this email.',
+    'With love,\nFrom Our Hand To Yours',
+  ].join('\n\n'));
+  assert.ok(mails[0].html?.includes(`<a href="${LINK_URL}"`) && mails[0].html.includes('Pay for my set</a>'), 'the html links "Pay for my set"');
+  assert.equal(sweptOrder().status, 'confirmed');
+  await sweepAt(25);
+  assert.equal(mails.length, 1, 'no second reminder');
+  assert.equal(linkDeletes, 0);
+});
+
+// Catches: an unpaid order left open past 48 hours, closed without deleting its Square link (so a late
+// payment still goes through), not shown Closed, or a close email off the approved wording.
+test('the sweep 48 hours after Confirm deletes the pay link once, shows Closed and sends one approved email', async () => {
+  const studio = await confirmedOrder();
+  await sweepAt(48);
+  assert.equal(linkDeletes, 1);
+  const row = sweptOrder();
+  assert.equal(row.status, 'closed');
+  assert.ok(typeof row.closed_at === 'number', 'closed_at set');
+  assert.equal(mails.length, 1);
+  assert.deepEqual(mails[0].to, [BUYER]);
+  assert.equal(mails[0].subject, 'Your custom order has closed');
+  assert.equal(mails[0].text, [
+    'Hi Casey,',
+    'We did not receive payment for your custom set, so the order has closed. You have not been charged.',
+    'Still want it? Just reply to this email and we will check our schedule and send you a new link.',
+    'With love,\nFrom Our Hand To Yours',
+  ].join('\n\n'));
+  const cookie = `__Host-csrf=fixedcsrftoken; __Host-session=${studio}`;
+  const list = await (await worker.fetch(new Request(`${ORIGIN}/admin/orders`, { headers: { cookie } }), env as never, ctx)).text();
+  assert.ok(list.includes('<option value="closed" selected>Closed</option>'), 'the order shows Closed');
+  await sweepAt(49);
+  assert.equal(linkDeletes, 1, 'a closed order is not swept again');
+  assert.equal(mails.length, 1);
+});
+
+// Catches: the sweep reminding or closing an order Square reads as paid (the webhook not yet arrived).
+test('a confirmed order whose Square order reads as paid is not reminded or closed', async () => {
+  await confirmedOrder();
+  squarePaid = true;
+  await sweepAt(24);
+  await sweepAt(48);
+  assert.equal(mails.length, 0);
+  assert.equal(linkDeletes, 0);
+  assert.deepEqual({ ...sweptOrder() }, { status: 'confirmed', reminded_at: null, closed_at: null });
+});
+
+// Catches: an order shown Closed (and the buyer told so) while Square still takes payment on its link,
+// and a refusal the studio never hears of.
+test('when Square refuses the link delete the order stays open and the studio is emailed', async () => {
+  await confirmedOrder();
+  deleteStatus = 400;
+  await sweepAt(48);
+  assert.equal(linkDeletes, 1);
+  assert.deepEqual({ ...sweptOrder() }, { status: 'confirmed', reminded_at: null, closed_at: null });
+  assert.equal(mails.length, 1, 'only the studio is emailed');
+  assert.deepEqual(mails[0].to, [STUDIO_EMAIL]);
+  assert.equal(mails[0].subject, 'Custom order FOTHY-CO-ABC could not be closed');
+});
+
+// Catches E1: after the studio deletes a refused link in Square by hand, the next DELETE's 404 read as
+// another refusal, so the order never closed and the studio got the same alert every hour.
+test('a link already gone from Square (404 on delete) closes the order with no studio alert', async () => {
+  await confirmedOrder();
+  deleteStatus = 404;
+  await sweepAt(49);
+  assert.equal(sweptOrder().status, 'closed');
+  assert.equal(mails.length, 1);
+  assert.deepEqual(mails[0].to, [BUYER]);
+  assert.equal(mails[0].subject, 'Your custom order has closed');
+});
+
+// Catches E2: a confirmed order the status dropdown set back to In progress skipped by the sweep, so its
+// Square link stayed live past 48 hours and the order could never be confirmed again.
+test('a confirmed order set back to In progress is still reminded at 24 hours and closed at 48', async () => {
+  await confirmedOrder();
+  sql.prepare(`UPDATE custom_orders SET status = 'in-progress' WHERE id = 'FOTHY-CO-ABC'`).run();
+  await sweepAt(24);
+  assert.equal(mails.length, 1);
+  assert.equal(mails[0].subject, 'Your custom set is waiting for you');
+  await sweepAt(48);
+  assert.equal(linkDeletes, 1);
+  assert.equal(sweptOrder().status, 'closed');
+  assert.equal(mails[1]?.subject, 'Your custom order has closed');
+});
+
+// Catches: a closed order with no Confirm form, or a second Confirm refused or reusing the deleted link.
+test('the studio can confirm a closed order again, which makes a new payment link', async () => {
+  const studio = await confirmedOrder();
+  await sweepAt(48);
+  assert.equal(sweptOrder().status, 'closed');
+  const cookie = `__Host-csrf=fixedcsrftoken; __Host-session=${studio}`;
+  const list = await (await worker.fetch(new Request(`${ORIGIN}/admin/orders`, { headers: { cookie } }), env as never, ctx)).text();
+  assert.ok(list.includes('/admin/orders/FOTHY-CO-ABC/confirm'), 'a closed order has the Confirm form');
+  mails = [];
+  const again = await confirm(studio, '70.00', '2099-02-01');
+  assert.equal(again.status, 200, again.body);
+  assert.equal(linkBodies.length, 2, 'a new payment link');
+  assert.equal(mails.length, 1);
+  assert.equal(mails[0].subject, 'Your custom order is confirmed');
+  const row = sql.prepare(`SELECT status, price_cents, confirmed_at, reminded_at, closed_at FROM custom_orders WHERE id = 'FOTHY-CO-ABC'`).get() as Record<string, unknown>;
+  assert.equal(row.status, 'confirmed');
+  assert.equal(row.price_cents, 7000);
+  assert.ok(Number(row.confirmed_at) > CONFIRMED_SEC, 'a new confirmed_at starts a new 48 hours');
+  assert.equal(row.closed_at, null);
+  assert.equal(row.reminded_at, null);
+  assert.equal((await confirm(studio, '80.00', '2099-02-01')).status, 409, 'a second press on the reopened order makes no third link');
+  assert.equal(linkBodies.length, 2);
 });
