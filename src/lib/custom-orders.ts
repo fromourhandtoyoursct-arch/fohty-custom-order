@@ -23,7 +23,13 @@ export async function ensureCustomOrdersTable(db: D1Database): Promise<void> {
   ).run().catch(() => undefined);
 }
 
-const FINGERS = [['thumb', 'Thumb'], ['index', 'Index'], ['middle', 'Middle'], ['ring', 'Ring'], ['pinky', 'Pinky']] as const;
+/** The fingers of step 3 as [key, label]: the form's `finger_<key>` and `color_<key>` fields and the saved JSON's keys. */
+export const FINGERS = [['thumb', 'Thumb'], ['index', 'Index'], ['middle', 'Middle'], ['ring', 'Ring'], ['pinky', 'Pinky']] as const;
+
+/** A finger's color as sent or saved: a `#RRGGBB` code, or '' for any other value (#43). */
+export function fingerColor(v: unknown): string {
+  return typeof v === 'string' && /^#[0-9A-Fa-f]{6}$/.test(v) ? v : '';
+}
 
 /** Reads a saved brief; a field that is missing, of the wrong type or unreadable comes back blank. */
 export function readBrief(json: string) {
@@ -34,7 +40,9 @@ export function readBrief(json: string) {
   } catch { /* an unreadable brief lists with its blank fields */ }
   const text = (v: unknown) => (typeof v === 'string' ? v : '');
   const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-  const fingers = raw.fingers && typeof raw.fingers === 'object' ? (raw.fingers as Record<string, unknown>) : {};
+  const obj = (v: unknown) => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
+  const fingers = obj(raw.fingers);
+  const colors = obj(raw.fingerColors);
   return {
     name: [text(raw.firstName), text(raw.lastName)].filter(Boolean).join(' '),
     email: text(raw.email),
@@ -48,7 +56,8 @@ export function readBrief(json: string) {
     styles: list(raw.styles).join(', '),
     finishes: list(raw.finishes).join(', '),
     uniformity: text(raw.uniformity),
-    fingers: FINGERS.map(([key, label]) => [label, text(fingers[key])] as const),
+    // [label, text, color]: color '' for a finger with none or an order saved before #43.
+    fingers: FINGERS.map(([key, label]) => [label, text(fingers[key]), fingerColor(colors[key])] as const),
     dreamDesign: text(raw.dreamDesign),
     // A list, not joined: photo i is stored at `${ref}/${i}` (lib/order-photos.ts).
     photos: list(raw.photoNames),

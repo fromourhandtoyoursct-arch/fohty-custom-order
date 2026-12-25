@@ -65,6 +65,7 @@ function orderFields(o: OrderRow): [string, string][] {
     ['Styles', b.styles],
     ['Finishes', b.finishes],
     ['Same on all fingers', b.uniformity],
+    // The finger's text; the page adds its color (renderOrder), the Excel download does not.
     ...b.fingers.map(([label, value]): [string, string] => [label, value]),
     ['Dream design', b.dreamDesign],
     ['Photos', b.photos.join(', ')],
@@ -75,6 +76,11 @@ function orderFields(o: OrderRow): [string, string][] {
 
 function renderOrder(o: OrderRow, token: string, filter: string, saved: Map<string, string>) {
   const b = readBrief(o.brief_json);
+  // A finger's #RRGGBB code by its label (readBrief checks it, so it is safe in the style attribute);
+  // a finger with none, or an order saved before #43, has no entry and shows its text alone.
+  const colors = new Map<string, string>(b.fingers.filter(([, , color]) => color).map(([label, , color]) => [label, color]));
+  const colorField = (label: string, value: string, color: string) => html`<dt>${label}</dt>
+          <dd><span class="adm-swatch" style="background:${color}"></span> ${color}${value ? ` ${value}` : ''}</dd>`;
   return html`<article class="adm-order">
         <h2 class="adm-order-ref">${o.id}</h2>
         <form class="adm-status" method="post" action="/admin/orders/${encodeURIComponent(o.id)}/status">
@@ -101,6 +107,7 @@ function renderOrder(o: OrderRow, token: string, filter: string, saved: Map<stri
             // The size answer sits after Length, as on the form; an order with no answer has no line.
             : label === 'Length' && b.sizes ? html`${field(label, value)}
           ${field('Nail sizes', b.sizes)}`
+            : colors.has(label) ? colorField(label, value, colors.get(label)!)
             : field(label, value))}
           ${o.paid_at === null ? '' : field('Paid', formatEastern(new Date(o.paid_at * 1000)))}
         </dl>

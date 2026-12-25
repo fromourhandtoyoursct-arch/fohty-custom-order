@@ -9,7 +9,7 @@ import { buyerEmailHtml, P_STYLE, SIGN_OFF_TEXT } from '../lib/buyer-emails';
 import { alertFirstName, sendStudioAlert } from '../lib/alerts';
 import { turnstileWidget, verifyTurnstile } from '../lib/turnstile';
 import { STUDIO_EMAIL } from '../lib/admin';
-import { ensureCustomOrdersTable } from '../lib/custom-orders';
+import { FINGERS, ensureCustomOrdersTable, fingerColor } from '../lib/custom-orders';
 import { accountSizes, readSizesForm, saveAccountSizes, sizePills, sizesLine } from '../lib/nail-sizes';
 import { sizeBox } from '../views/nail-sizes';
 import { requireAuth, requireAuthFrom } from '../middleware/auth';
@@ -333,6 +333,9 @@ customOrder.post('/submit', requireAuthFrom('/custom-order'), async (c) => {
     ring: get('finger_ring'),
     pinky: get('finger_pinky'),
   };
+  // A color is kept only for "No, I want variety" and only as #RRGGBB; any other value is dropped,
+  // never refusing the order (#43). Left out (undefined) when no finger has one.
+  const fingerColors = readFingerColors(get, uniformity);
   const namedPhotos = get('photo_names').split('|').filter(Boolean).slice(0, MAX_PHOTOS);
   const nailSizes = readSizesForm(get);
 
@@ -360,7 +363,7 @@ customOrder.post('/submit', requireAuthFrom('/custom-order'), async (c) => {
   try {
     await ensureCustomOrdersTable(c.env.DB);
     // nailSizes is left out (undefined) when the question was not answered.
-    const brief = { firstName, lastName, email, phone, shape, length, nailSizes: nailSizes ?? undefined, quantity, deadline, styles, finishes, uniformity, fingers, dreamDesign, photoNames };
+    const brief = { firstName, lastName, email, phone, shape, length, nailSizes: nailSizes ?? undefined, quantity, deadline, styles, finishes, uniformity, fingers, fingerColors, dreamDesign, photoNames };
     await c.env.DB.prepare(
       `INSERT INTO custom_orders (id, user_id, email, brief_json) VALUES (?, ?, ?, ?)`
     ).bind(ref, c.get('user_id')!, email.toLowerCase(), JSON.stringify(brief)).run();
@@ -377,7 +380,7 @@ customOrder.post('/submit', requireAuthFrom('/custom-order'), async (c) => {
   const studioHtml = buildStudioEmail({
     ref, firstName, lastName, email, phone,
     shape, length, sizes: sizesLine(nailSizes), quantity, deadline,
-    styles, finishes, uniformity, fingers, dreamDesign, photoNames,
+    styles, finishes, uniformity, fingers, fingerColors, dreamDesign, photoNames,
     ordersPage: bucket ? `${c.env.SITE_ORIGIN}/admin/orders` : undefined,
   });
   const customerMail = customerThankYouEmail({ firstName, ref });
@@ -417,6 +420,22 @@ function errorMessage(code: string): string {
   }
 }
 
+type FingerColors = Partial<Record<(typeof FINGERS)[number][0], string>>;
+
+/**
+ * The form's `color_<finger>` fields: a #RRGGBB code for each finger that has one, only when the
+ * answer is "No, I want variety" (the only answer that shows the fingers); undefined when none.
+ */
+function readFingerColors(get: (k: string) => string, uniformity: string): FingerColors | undefined {
+  if (uniformity !== UNIFORMITY[1]) return undefined;
+  const colors: FingerColors = {};
+  for (const [k] of FINGERS) {
+    const color = fingerColor(get(`color_${k}`));
+    if (color) colors[k] = color;
+  }
+  return Object.keys(colors).length > 0 ? colors : undefined;
+}
+
 function esc(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
@@ -429,6 +448,8 @@ interface StudioEmailParams {
   sizes: string;
   styles: string[]; finishes: string[]; uniformity: string;
   fingers: { thumb: string; index: string; middle: string; ring: string; pinky: string };
+  /** readFingerColors' answer: undefined, or a #RRGGBB code for each finger with a color. */
+  fingerColors?: FingerColors;
   dreamDesign: string;
   photoNames?: string[];
   /** The orders page that shows the saved photos; unset when they are names only. */
@@ -436,14 +457,20 @@ interface StudioEmailParams {
 }
 
 function buildStudioEmail(p: StudioEmailParams): string {
-  const row = (label: string, value: string) =>
-    value ? `<tr><td style="padding:6px 12px 6px 0;color:#5a7a68;font-size:13px;width:140px;vertical-align:top;">${esc(label)}</td><td style="padding:6px 0;color:#2c4a38;font-size:14px;">${esc(value)}</td></tr>` : '';
+  /** A row whose value cell is the given HTML, already escaped. */
+  const rowHtml = (label: string, cell: string) =>
+    `<tr><td style="padding:6px 12px 6px 0;color:#5a7a68;font-size:13px;width:140px;vertical-align:top;">${esc(label)}</td><td style="padding:6px 0;color:#2c4a38;font-size:14px;">${cell}</td></tr>`;
+  const row = (label: string, value: string) => (value ? rowHtml(label, esc(value)) : '');
   const listRow = (label: string, vals: string[]) =>
     vals.length > 0 ? row(label, vals.join(', ')) : '';
-  const fingerRows = Object.entries(p.fingers)
-    .filter(([, v]) => v)
-    .map(([k, v]) => row(`Finger · ${k}`, v))
-    .join('');
+  // A finger with a color shows its swatch, code and text; one with none, its text alone as before #43.
+  // The code is fingerColor's #RRGGBB, so it is safe in the style attribute.
+  const fingerRows = FINGERS.map(([k]) => {
+    const color = p.fingerColors?.[k];
+    if (!color) return row(`Finger · ${k}`, p.fingers[k]);
+    const swatch = `<span style="display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid #b8d4c4;background:${color};vertical-align:middle;"></span>`;
+    return rowHtml(`Finger · ${k}`, `${swatch} ${color}${p.fingers[k] ? ` ${esc(p.fingers[k])}` : ''}`);
+  }).join('');
 
   return `<!DOCTYPE html><html><body style="font-family:Helvetica,Arial,sans-serif;color:#2c4a38;background:#F5F0E8;padding:24px;">
     <table style="max-width:640px;margin:0 auto;background:#fefdfb;border-radius:12px;padding:32px;border:1px solid #b8d4c4;">

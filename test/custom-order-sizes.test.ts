@@ -1,5 +1,6 @@
 // The nail size question on /custom-order (#40): the form shows it, the submit saves the sizes
-// on the order and on the account, and the studio email and /admin/orders show them. The .tsx
+// on the order and on the account, and the studio email and /admin/orders show them. Also each
+// finger's color (#43): kept as #RRGGBB for "No, I want variety", shown with a swatch to the studio. The .tsx
 // routes use extensionless imports Node cannot load, so they are bundled once with esbuild and
 // driven with app.request(), over the in-memory D1 (real migrations), as test/order-photos.test.ts does.
 import { test, before, after } from 'node:test';
@@ -8,6 +9,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { build } from 'esbuild';
 import { Hono } from 'hono';
 import { STUDIO_EMAIL } from '../src/lib/admin.ts';
+import { fingerColor, readBrief } from '../src/lib/custom-orders.ts';
 import { addUser, memoryDb } from './helpers/memory-db.ts';
 import { signedIn } from './helpers/signed-in.ts';
 
@@ -197,3 +199,66 @@ test('no size answer still sends the order with no size line', async () => {
   assert.doesNotMatch(mailTo(STUDIO_EMAIL), /Nail sizes/);
   assert.doesNotMatch(await adminPage(db, studio), /Nail sizes/);
 });
+
+const VARIETY = 'No, I want variety';
+const briefOf = (sql: DatabaseSync) => JSON.parse(briefSizes(sql));
+
+// Catches: a color that is not #RRGGBB (a name, a short code, a code with more after it) kept, where
+// it would reach the saved order and the style attribute of the studio's swatch; or a saved bad
+// color (an older or hand-edited row) read back as a color.
+test('fingerColor keeps only #RRGGBB, and readBrief drops a saved bad color', () => {
+  for (const ok of ['#A1b2C3', '#000000', '#FFFFFF']) assert.equal(fingerColor(ok), ok);
+  for (const bad of ['', 'red', '#abc', '#GGGGGG', '#a1b2c3 ', '#a1b2c3;x', 'a1b2c3', '#a1b2c3d', 123, null, undefined]) {
+    assert.equal(fingerColor(bad), '', JSON.stringify(bad));
+  }
+  const b = readBrief(JSON.stringify({ fingers: { thumb: 'gold' }, fingerColors: { thumb: 'red;background:url(x)', index: '#123456' } }));
+  assert.deepEqual(b.fingers.slice(0, 2), [['Thumb', 'gold', ''], ['Index', '', '#123456']]);
+});
+
+// Catches: colors not saved, a bad value kept, the studio email or admin detail without the swatch
+// and code, the finger's text unescaped beside them, a finger with no color losing its text-only row,
+// or the customer's email showing colors.
+test('"No, I want variety" saves each #RRGGBB color and the studio sees swatch, code and escaped text', async () => {
+  const { sql, db, studio } = setup();
+  const res = await submit(customOrder, db, {
+    uniformity: VARIETY, finger_thumb: '<b>glitter</b>', finger_ring: 'crystals',
+    color_thumb: '#A1B2C3', color_index: 'red', color_middle: '#123456" onmouseover="x', color_ring: '', color_pinky: '#ffffff',
+  });
+  assert.equal(res.headers.get('location'), '/custom-order/thanks');
+  assert.deepEqual(briefOf(sql).fingerColors, { thumb: '#A1B2C3', pinky: '#ffffff' });
+
+  const mail = mailTo(STUDIO_EMAIL);
+  assert.match(mail, /Finger · thumb<\/td><td[^>]*><span style="[^"]*background:#A1B2C3;[^"]*"><\/span> #A1B2C3 &lt;b&gt;glitter&lt;\/b&gt;<\/td>/);
+  assert.match(mail, /Finger · pinky<\/td><td[^>]*><span style="[^"]*background:#ffffff;[^"]*"><\/span> #ffffff<\/td>/);
+  assert.match(mail, /Finger · ring<\/td><td[^>]*>crystals<\/td>/, 'a finger with no color is its text alone');
+  assert.doesNotMatch(mail, /<b>glitter|Finger · index|Finger · middle|onmouseover/);
+  assert.doesNotMatch(mailTo(BUYER), /#A1B2C3|#ffffff|glitter/i, 'the customer email shows no colors');
+
+  const page = await adminPage(db, studio);
+  assert.match(page, /<dt>Thumb<\/dt>\s*<dd><span class="adm-swatch" style="background:#A1B2C3"><\/span> #A1B2C3 &lt;b&gt;glitter&lt;\/b&gt;<\/dd>/);
+  assert.match(page, /<dt>Pinky<\/dt>\s*<dd><span class="adm-swatch" style="background:#ffffff"><\/span> #ffffff<\/dd>/);
+  assert.match(page, /<dt>Ring<\/dt>\s*<dd>crystals<\/dd>/);
+  assert.match(page, /<dt>Index<\/dt>\s*<dd><\/dd>/);
+  assert.doesNotMatch(page, /<b>glitter/);
+});
+
+/** Sends the order and checks it went through with no colors saved or shown, the ring's text alone. */
+async function assertSentWithoutColors(fields: Record<string, string>) {
+  const { sql, db, studio } = setup();
+  const res = await submit(customOrder, db, { finger_ring: 'crystals', ...fields });
+  assert.equal(res.headers.get('location'), '/custom-order/thanks');
+  assert.equal(briefOf(sql).fingerColors, undefined);
+  assert.doesNotMatch(mailTo(STUDIO_EMAIL), /<span style=|#A1B2C3/);
+  assert.match(mailTo(STUDIO_EMAIL), /Finger · ring<\/td><td[^>]*>crystals<\/td>/);
+  const page = await adminPage(db, studio);
+  assert.doesNotMatch(page, /adm-swatch|#A1B2C3/);
+  assert.match(page, /<dt>Ring<\/dt>\s*<dd>crystals<\/dd>/);
+}
+
+// Catches: colors saved or shown for an answer that hides the fingers ("Yes, uniform look").
+test('colors sent with "Yes, uniform look" are dropped', () =>
+  assertSentWithoutColors({ uniformity: 'Yes, uniform look', color_thumb: '#A1B2C3' }));
+
+// Catches: an order with no colors refused, or shown with a swatch (as an order saved before #43 must not be).
+test('"No, I want variety" with no colors still sends and shows the text alone', () =>
+  assertSentWithoutColors({ uniformity: VARIETY }));

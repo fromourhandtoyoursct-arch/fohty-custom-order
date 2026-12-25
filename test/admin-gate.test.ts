@@ -35,13 +35,15 @@ test('readBrief returns every field the form saves', () => {
     nailSizes: { left: ['L', 'M', 'M', 'S', ''], right: null },
     styles: ['French Tip', 'Foil'], finishes: ['Matte'], uniformity: 'No, I want variety',
     fingers: { thumb: 'crystals', index: 'dots', middle: 'gold', ring: 'stripe', pinky: 'plain' },
+    fingerColors: { thumb: '#A1B2C3' },
     dreamDesign: 'Winter frost', photoNames: ['nails.png', 'idea.jpg'],
   };
   assert.deepEqual(readBrief(JSON.stringify(brief)), {
     name: 'Olive Old', email: 'olive@example.test', phone: '555-0100',
     shape: 'Almond', length: 'Short', sizes: 'Thumb L, Pointer M, Middle M, Ring S, Pinky not given', quantity: '2', deadline: '2026-12-20',
     styles: 'French Tip, Foil', finishes: 'Matte', uniformity: 'No, I want variety',
-    fingers: [['Thumb', 'crystals'], ['Index', 'dots'], ['Middle', 'gold'], ['Ring', 'stripe'], ['Pinky', 'plain']],
+    // [label, text, color] (#43): a finger with no color has ''.
+    fingers: [['Thumb', 'crystals', '#A1B2C3'], ['Index', 'dots', ''], ['Middle', 'gold', ''], ['Ring', 'stripe', ''], ['Pinky', 'plain', '']],
     dreamDesign: 'Winter frost', photos: ['nails.png', 'idea.jpg'],
   });
 });
@@ -51,7 +53,7 @@ test('readBrief gives every field blank for an empty or unreadable brief', () =>
   const blank = {
     name: '', email: '', phone: '', shape: '', length: '', sizes: '', quantity: '', deadline: '',
     styles: '', finishes: '', uniformity: '',
-    fingers: [['Thumb', ''], ['Index', ''], ['Middle', ''], ['Ring', ''], ['Pinky', '']],
+    fingers: [['Thumb', '', ''], ['Index', '', ''], ['Middle', '', ''], ['Ring', '', ''], ['Pinky', '', '']],
     dreamDesign: '', photos: [],
   };
   for (const json of ['{}', 'not json', '[]', 'null', '{"phone":5,"styles":"x","fingers":null}']) {

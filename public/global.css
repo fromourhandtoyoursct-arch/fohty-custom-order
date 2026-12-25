@@ -2747,6 +2747,8 @@ p { margin-bottom: 1em; }
 .adm-photo img { display: block; width: 96px; height: 96px; object-fit: cover; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--sage-mist); }
 .adm-photo-file { display: flex; align-items: center; justify-content: center; width: 96px; height: 96px; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--sage-mist); color: var(--ink); font-size: 0.75rem; text-align: center; overflow-wrap: anywhere; }
 .adm-photo-missing { color: var(--ink-2); font-style: italic; }
+/* A finger's chosen color beside its code (#43); the background is set inline per order. */
+.adm-swatch { display: inline-block; width: 14px; height: 14px; border: 1px solid var(--border); border-radius: 3px; vertical-align: middle; }
 .adm-filter, .adm-status { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .adm-filter label, .adm-status label { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 0.95rem; }
 /* /admin/instagram: a thumbnail beside each post's date, caption start, state and Hide or Show. */
