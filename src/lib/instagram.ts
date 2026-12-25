@@ -145,6 +145,34 @@ async function readState(env: Env): Promise<SyncState> {
   return s ?? { lastGoodAt: null, captionsSent: null, lastError: null, lastErrorAt: null };
 }
 
+/** Tiles the homepage shows first, and each "Show more" adds. */
+export const FEED_PAGE = 12;
+
+export interface FeedPost { id: string; permalink: string; media_type: string; image_url: string; posted_at: number }
+/** Where a Show more page starts: just after this post in newest-first order. */
+export interface FeedCursor { posted_at: number; id: string }
+
+/**
+ * One page of the posts the site shows, newest first: those with a picture and a link, and
+ * shown by the studio's choice, or by no choice and not spotted as an event. A page starts
+ * after the cursor (the last tile already shown), not at a row count, so a post the sync adds
+ * or the studio hides between two pages neither repeats a tile nor skips one. next is the
+ * cursor of the following page, or null when this is the last.
+ */
+export async function visiblePosts(db: D1Database, after: FeedCursor | null): Promise<{ posts: FeedPost[]; next: FeedCursor | null }> {
+  const { results } = await db.prepare(
+    `SELECT id, permalink, media_type, image_url, posted_at FROM instagram_posts
+       WHERE image_url IS NOT NULL AND permalink IS NOT NULL
+         AND (choice = 'show' OR (choice IS NULL AND auto_hidden = 0))
+         AND (?1 IS NULL OR posted_at < ?1 OR (posted_at = ?1 AND id < ?2))
+       ORDER BY posted_at DESC, id DESC LIMIT ?3`
+  ).bind(after?.posted_at ?? null, after?.id ?? null, FEED_PAGE + 1).all<FeedPost>();
+  const posts = results.slice(0, FEED_PAGE);
+  // A 13th row means this page is full, so its last tile is where the next one starts.
+  const last = results.length > FEED_PAGE ? posts[FEED_PAGE - 1] : undefined;
+  return { posts, next: last ? { posted_at: last.posted_at, id: last.id } : null };
+}
+
 export type SyncResult =
   | { skipped: 'no-token' }
   | { ok: true; saved: number; removed: number; complete: boolean; captionsSent: boolean }

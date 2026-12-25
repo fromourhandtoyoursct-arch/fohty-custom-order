@@ -2725,3 +2725,18 @@ p { margin-bottom: 1em; }
 @media (max-width: 360px) {
   .brand-text { display: none; }
 }
+
+/* Homepage "Follow along on Instagram" (#33, src/views/components/instagram-feed.tsx) */
+.ig-section { padding: 8px 0 88px; text-align: center; }
+.ig-title { font-family: var(--font-display); font-weight: 500; color: #2c4a38; font-size: 34px; margin: 0; }
+.ig-handle { display: inline-block; margin-top: 6px; font-family: var(--font-sans); color: #5C8B6E; font-size: 17px; text-decoration: none; }
+.ig-handle:hover { text-decoration: underline; }
+.ig-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; margin-top: 28px; }
+.ig-tile { position: relative; display: block; aspect-ratio: 1 / 1; overflow: hidden; background: var(--cream-warm); }
+.ig-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ig-play { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45)); }
+.ig-more { margin-top: 32px; }
+@media (max-width: 700px) {
+  .ig-title { font-size: 27px; }
+  .ig-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+}

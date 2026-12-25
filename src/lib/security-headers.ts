@@ -1,6 +1,7 @@
 /**
  * Security headers middleware for HTML responses.
  * Strict CSP that allows our own assets + Google Fonts + Square CDN images
+ * + Instagram's picture hosts for the homepage feed (images only, no Instagram script or embed)
  * + the Cloudflare Turnstile script and iframe (see lib/turnstile.ts)
  * + the Cloudflare Web Analytics beacon script and its report endpoint
  * + a per-response script nonce. Cloudflare copies the nonce from this header
@@ -19,7 +20,7 @@ function csp(nonce: string): string {
     "frame-src https://challenges.cloudflare.com",
     "style-src 'self' https://fonts.googleapis.com 'unsafe-inline'",
     "font-src 'self' https://fonts.gstatic.com",
-    "img-src 'self' data: https://*.squarecdn.com https://items-images-production.s3.us-west-2.amazonaws.com https://*.squareup.com",
+    "img-src 'self' data: https://*.squarecdn.com https://items-images-production.s3.us-west-2.amazonaws.com https://*.squareup.com https://*.cdninstagram.com https://*.fbcdn.net",
     "connect-src 'self' https://cloudflareinsights.com",
     "frame-ancestors 'none'",
     "base-uri 'self'",

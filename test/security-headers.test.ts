@@ -89,3 +89,16 @@ test('script-src carries a per-response nonce the views can read', async () => {
   };
   assert.notEqual(await load(), await load(), 'two responses share one nonce');
 });
+
+// Catches #33: img-src without Instagram's picture hosts blocks every homepage tile, and
+// any other host (or an Instagram script or frame source) added beside them widens the CSP.
+test('img-src adds only the Instagram picture hosts, and no Instagram script or frame', async () => {
+  assert.deepEqual(await directive('img-src'), [
+    "'self'", 'data:', 'https://*.squarecdn.com', 'https://items-images-production.s3.us-west-2.amazonaws.com',
+    'https://*.squareup.com', 'https://*.cdninstagram.com', 'https://*.fbcdn.net',
+  ]);
+  for (const name of ['script-src', 'frame-src']) {
+    const sources = await directive(name);
+    assert.ok(!sources.some((s) => /instagram|fbcdn|facebook/.test(s)), `${name} allows Instagram: ${sources.join(' ')}`);
+  }
+});
