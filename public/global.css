@@ -314,17 +314,17 @@ p { margin-bottom: 1em; }
 
 /* --- Catalog grid --- */
 .cgrid {
-  display: grid; grid-template-columns: repeat(4, 1fr);
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
   column-gap: 28px; row-gap: var(--row-gap);
 }
 @media (max-width: 1080px) {
-  .cgrid { grid-template-columns: repeat(3, 1fr); }
+  .cgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 780px) {
-  .cgrid { grid-template-columns: repeat(2, 1fr); }
+  .cgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 480px) {
-  .cgrid { grid-template-columns: 1fr; }
+  .cgrid { grid-template-columns: minmax(0, 1fr); }
 }
 .product-grid {
   display: grid;
