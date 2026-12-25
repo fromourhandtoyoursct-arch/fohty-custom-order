@@ -2402,6 +2402,7 @@ p { margin-bottom: 1em; }
   border-radius: 12px;
   display: flex; flex-direction: column; gap: 12px;
 }
+.co-finger-builder[hidden] { display: none; }
 .co-fingers {
   display: grid; gap: 12px;
   grid-template-columns: repeat(5, 1fr);

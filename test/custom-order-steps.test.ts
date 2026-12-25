@@ -37,12 +37,15 @@ function load() {
     '[data-co-prev]': el({ hidden: true }), '[data-co-back-shop]': el(), '[data-co-fill]': el(),
     '[data-sz-box]': el({ hidden: true }), '[data-sz-all]': el(), '[data-sz-right]': el({ hidden: true }),
     '[data-sz-hand]': el({ hidden: true }), '[data-sz-differ]': el({ checked: false }),
+    '[data-co-finger]': el({ hidden: true }),
   };
   panes.forEach((p, i) => { parts[`[data-co-pane="${i + 1}"]`] = p; });
   const modes = [el({ value: 'all24', checked: true }), el({ value: 'known', checked: false })];
+  const uniformity = ['Yes, uniform look', 'No, I want variety', 'Open to suggestions'].map((value) => el({ value, checked: false }));
+  const lists: Record<string, unknown[]> = { '[data-co-pane]': panes, '[data-sz-mode]': modes, '[data-uniformity]': uniformity };
   const document = {
     querySelector: (sel: string) => parts[sel] ?? null,
-    querySelectorAll: (sel: string) => (sel === '[data-co-pane]' ? panes : sel === '[data-sz-mode]' ? modes : []),
+    querySelectorAll: (sel: string) => lists[sel] ?? [],
   };
   runInNewContext(src, { document });
   runInNewContext(sizesSrc, { document });
@@ -53,7 +56,7 @@ function load() {
   });
   const next = () => parts['[data-co-next]'].listeners.click({});
   const back = () => parts['[data-co-prev]'].listeners.click({});
-  return { name, shown, buttons, next, back, parts, modes };
+  return { name, shown, buttons, next, back, parts, modes, uniformity };
 }
 
 // Catches: "I know my sizes" not opening the size box (or leaving the 24-nails line), "Send me all 24"
@@ -71,6 +74,21 @@ test('the size pills swap the box and the 24-nails line; the checkbox shows the 
   assert.deepEqual([parts['[data-sz-right]'].hidden, parts['[data-sz-hand]'].hidden], [true, true]);
   pick(0);
   assert.deepEqual(seen(), { box: false, all: true });
+});
+
+// Catches: the finger section staying shut on "No, I want variety", or staying open after another answer.
+// Only the newly checked radio fires `change`, as in a browser.
+test('the uniformity radios show the finger section only for "No, I want variety"', () => {
+  const { parts, uniformity } = load();
+  const pick = (i: number) => { uniformity.forEach((u, j) => { (u as { checked?: boolean }).checked = i === j; }); uniformity[i].listeners.change({}); };
+  const open = () => !parts['[data-co-finger]'].hidden;
+  assert.equal(open(), false, 'starts hidden');
+  pick(1);
+  assert.equal(open(), true, 'variety shows it');
+  pick(0);
+  assert.equal(open(), false, 'uniform look hides it again');
+  pick(1); pick(2);
+  assert.equal(open(), false, 'open to suggestions hides it again');
 });
 
 // Catches: more than one pane left showing, or Next/submit/Back/shop link out of step with the pane shown.
@@ -109,4 +127,12 @@ test('global.css hides a hidden button or link in the step button row', () => {
   const css = readFileSync(new URL('../public/global.css', import.meta.url), 'utf8');
   assert.match(css, /\n\.co-back \{[^}]*display: inline-block;/, 'the .co-back display rule this one must beat');
   assert.match(css, /\n\.co-nav \[hidden\] \{ display: none; \}/);
+});
+
+// Catches: `.co-finger-builder { display: flex }` beating `hidden`, so the finger section shows for every answer.
+// Text check: the tests have no layout engine; the attribute selector outranks plain `.co-finger-builder`.
+test('global.css hides a .co-finger-builder with the hidden attribute', () => {
+  const css = readFileSync(new URL('../public/global.css', import.meta.url), 'utf8');
+  assert.match(css, /\n\.co-finger-builder \{[^}]*display: flex;/, 'the .co-finger-builder display rule this one must beat');
+  assert.match(css, /\n\.co-finger-builder\[hidden\] \{ display: none; \}/);
 });

@@ -118,6 +118,8 @@ test('GET /custom-order has the size question in step 2 with "Send me all 24" ch
     'My left and right hands are different', 'We save these in your account for next time.']) at(label);
   // Catches: the page not loading the script that opens the size box (moved out of custom-order.js).
   assert.match(page, /<script src="\/js\/nail-sizes\.js" defer><\/script>/);
+  // Catches: the finger section in step 3 sent open, before "No, I want variety" is picked (#43).
+  assert.match(page, /class="co-finger-builder" data-co-finger hidden>/);
 });
 
 // Catches: saved sizes not filling the form (still "Send me all 24", empty selects, the box hidden), the
