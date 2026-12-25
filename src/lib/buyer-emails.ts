@@ -5,7 +5,8 @@
  *     that the recipient's gift card email is coming (or its scheduled date), the gift and amount.
  *   - Ready-made set order (a shop cart checkout in checkout_attempts): the set names and
  *     the shipping line for the chosen method.
- *   - Custom order (order metadata fothy_kind custom_order): the 3 to 5 business days line.
+ *   - Custom order (order metadata fothy_kind custom_order, set on the pay link the studio makes
+ *     on /admin/orders, src/lib/custom-orders.ts): the 3 to 5 business days line.
  * Quiz plans have their own confirmation (src/lib/style-quiz-orders.ts); other orders get none.
  * The order id is claimed in buyer_emails (migrations/0008_buyer_emails.sql) before sending,
  * so repeated payment events send nothing more. Transactional: no marketing footer.

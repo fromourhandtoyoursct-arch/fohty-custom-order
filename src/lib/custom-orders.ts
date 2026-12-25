@@ -1,3 +1,6 @@
+import { squareFetch } from './square';
+import type { Env } from '../types';
+
 /**
  * The custom_orders table (migrations/0002_custom_orders.sql), created on
  * first use too, so a database the migration has not reached still works.
@@ -40,4 +43,40 @@ export function readBrief(json: string) {
     // A list, not joined: photo i is stored at `${ref}/${i}` (lib/order-photos.ts).
     photos: list(raw.photoNames),
   };
+}
+
+/** The studio's typed price in dollars ("65" or "65.00") as cents; null for anything else or zero. */
+export function parseDollarsToCents(text: string): number | null {
+  const m = /^(\d{1,5})(?:\.(\d{2}))?$/.exec(text.trim());
+  if (!m) return null;
+  const cents = Number(m[1]) * 100 + Number(m[2] ?? '0');
+  return cents > 0 ? cents : null;
+}
+
+/**
+ * Makes the Square payment link the studio sends a custom order's buyer. Its order
+ * carries metadata fothy_kind custom_order and the custom order id, which is how the
+ * payment webhook knows to send the custom thank-you (src/lib/buyer-emails.ts).
+ * The buyer's email is prefilled so Square's payment carries it. Square errors throw.
+ */
+export async function createCustomOrderPayLink(
+  env: Env, order: { id: string; email: string }, amountCents: number
+): Promise<string> {
+  const resp = await squareFetch<{ payment_link?: { url?: string } }>(env, '/v2/online-checkout/payment-links', {
+    method: 'POST',
+    idempotencyKey: crypto.randomUUID(),
+    body: {
+      order: {
+        location_id: env.SQUARE_LOCATION_ID,
+        reference_id: order.id,
+        line_items: [{ name: 'Custom set', quantity: '1', base_price_money: { amount: amountCents, currency: 'USD' } }],
+        metadata: { fothy_kind: 'custom_order', fothy_custom_order_id: order.id },
+      },
+      checkout_options: { ask_for_shipping_address: true, allow_tipping: false },
+      pre_populated_data: { buyer_email: order.email },
+    },
+  });
+  const url = resp.payment_link?.url;
+  if (!url) throw new Error('square payment link: no url in the response');
+  return url;
 }
