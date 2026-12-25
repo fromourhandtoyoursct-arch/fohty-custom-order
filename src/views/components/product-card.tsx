@@ -11,16 +11,16 @@ export function ProductCard({ item, snap }: { item: CatalogItem; snap: CatalogSn
   // Quick add only works for single-variation items; multi-variation must hit PDP for selection.
   const singleVar = item.variations.length === 1 ? item.variations[0] : null;
 
-  return html`<article class="product-card" data-product-name="${escapeAttr(item.name)}">
+  return html`<article class="product-card" data-product-name="${item.name}">
   <a class="product-card-link" href="${url}">
     <div class="product-card-image">
       ${img
-        ? html`<img src="${img}" alt="${escapeAttr(item.name)}" loading="lazy" decoding="async" width="600" height="600">`
+        ? html`<img src="${img}" alt="${item.name}" loading="lazy" decoding="async" width="600" height="600">`
         : html`<div class="product-card-image-fallback">No image</div>`}
       ${singleVar
         ? html`<div class="product-card-quick">
             <button type="button" class="btn btn-primary btn-sm btn-block"
-              data-quick-add data-variation-id="${singleVar.id}" data-product-name="${escapeAttr(item.name)}">
+              data-quick-add data-variation-id="${singleVar.id}" data-product-name="${item.name}">
               Quick add · ${formatMoneyCents(singleVar.priceCents)}
             </button>
           </div>`
@@ -32,8 +32,4 @@ export function ProductCard({ item, snap }: { item: CatalogItem; snap: CatalogSn
     </div>
   </a>
 </article>`;
-}
-
-function escapeAttr(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }
