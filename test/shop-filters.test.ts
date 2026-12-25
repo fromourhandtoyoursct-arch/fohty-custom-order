@@ -123,6 +123,20 @@ test('the MSC category page is not found and the sitemap does not link it; other
   assert.doesNotMatch(xml, /\/catalog\/MSC</, 'GET /sitemap.xml');
 });
 
+// Bug (#39 D3): the sitemap listed /gift-cards, which redirects, and left out /about; the exact
+// list also catches a fix that drops an existing entry or a set's /product/<id> address.
+test('the sitemap lists /about and every set, and no /gift-cards, and keeps its other entries', async () => {
+  const res = await request(sitemap, '/sitemap.xml', { CONSULTATION_URL: 'https://calendly.com/example/15min' });
+  assert.equal(res.status, 200, 'GET /sitemap.xml');
+  const locs = [...(await res.text()).matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1].replace('https://example.test', ''));
+  const expected = [
+    '/', '/catalog', '/subscriptions', '/about', '/custom-order', '/consultation',
+    ...SNAPSHOT.categories.filter((c) => c.id !== 'MSC').map((c) => `/catalog/${c.id}`),
+    ...SNAPSHOT.items.map((it) => `/product/${it.id}`),
+  ];
+  assert.deepEqual(locs, expected, 'GET /sitemap.xml');
+});
+
 // Bug: the filters matched the word in the name, so "Shape: Almond" sets were not under Almond.
 test('the Shape filter lists each set under the shape its product page shows', async () => {
   assert.match(await page(product, '/BLUE'), /pdp-spec-value">Almond</, 'GET /BLUE');

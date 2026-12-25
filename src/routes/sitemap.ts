@@ -12,7 +12,7 @@ sitemap.get('/sitemap.xml', async (c) => {
     `${origin}/`,
     `${origin}/catalog`,
     `${origin}/subscriptions`,
-    `${origin}/gift-cards`,
+    `${origin}/about`,
     `${origin}/custom-order`,
     ...(consultationUrl(c.env) ? [`${origin}/consultation`] : []),
     ...snap.categories.filter((cat) => cat.onlineVisible && !isHiddenCategory(cat.name)).map((cat) => `${origin}/catalog/${cat.id}`),
