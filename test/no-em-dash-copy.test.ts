@@ -144,7 +144,8 @@ test('GET /login: the order line shows only for a safe return_to on /custom-orde
   for (const to of ['/custom-order', '/style-quiz']) {
     assert.ok((await loginPage(`?return_to=${encodeURIComponent(to)}`)).includes(`<p>${ORDER_LINE}</p>`), `GET /login?return_to=${to} lacks the order line`);
   }
-  for (const to of ['/account', '/checkout', '//evil.test/custom-order', 'custom-order']) {
+  // The last two start with /custom-order, so only safeReturnTo (not the startsWith check) refuses them.
+  for (const to of ['/account', '/checkout', '//evil.test/custom-order', 'custom-order', '/custom-order\\evil', '/custom-order x']) {
     assert.ok(!(await loginPage(`?return_to=${encodeURIComponent(to)}`)).includes(ORDER_LINE), `GET /login?return_to=${to} shows the order line`);
   }
 });
