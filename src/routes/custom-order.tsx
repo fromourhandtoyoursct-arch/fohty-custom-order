@@ -9,7 +9,7 @@ import { buyerEmailHtml, P_STYLE, SIGN_OFF_TEXT } from '../lib/buyer-emails';
 import { alertFirstName, sendStudioAlert } from '../lib/alerts';
 import { turnstileWidget, verifyTurnstile } from '../lib/turnstile';
 import { STUDIO_EMAIL } from '../lib/admin';
-import { FINGERS, ensureCustomOrdersTable, fingerColor } from '../lib/custom-orders';
+import { FINGERS, QUICK_PICKS, ensureCustomOrdersTable, fingerColor } from '../lib/custom-orders';
 import { accountSizes, readSizesForm, saveAccountSizes, sizePills, sizesLine } from '../lib/nail-sizes';
 import { sizeBox } from '../views/nail-sizes';
 import { requireAuth, requireAuthFrom } from '../middleware/auth';
@@ -23,6 +23,33 @@ const LENGTHS = ['Short', 'Medium', 'Long', 'Extra Long', 'Not Sure'];
 const STYLES = ['Solid Color', 'French Tip', 'Ombre / Gradient', 'Glitter / Shimmer', 'Nail Art', 'Line Art', 'Foil', 'Crystals', 'Charms', 'Themed / Character', 'Other', 'Not Sure Yet'];
 const FINISHES = ['Glossy', 'Matte', 'Chrome', 'Shimmer', 'Mix of Finishes', 'Not Sure'];
 const UNIFORMITY = ['Yes, uniform look', 'No, I want variety', 'Open to suggestions'];
+/** Each finger's text box placeholder (#43): design details only, since the color has its own picker. */
+const FINGER_PLACEHOLDERS: Record<(typeof FINGERS)[number][0], string> = {
+  thumb: 'e.g. glitter', index: 'e.g. glitter accent', middle: 'e.g. French tip', ring: 'e.g. crystals', pinky: 'e.g. line art',
+};
+
+/**
+ * The color picker pop-up of step 3 (#43), from the approved mockup; public/js/color-picker.js opens it
+ * for a finger and sets the heading's finger name. Sent hidden, so a page without JavaScript never shows it.
+ */
+function colorPicker() {
+  return html`<div class="cp-scrim" data-cp-scrim hidden></div>
+            <div class="cp" role="dialog" aria-modal="true" aria-labelledby="cp-title" data-cp hidden>
+              <div class="cp-h"><h2 id="cp-title">Color for your <span data-cp-finger>thumb</span></h2><button type="button" class="cp-x" aria-label="Close" data-cp-close>&times;</button></div>
+              <div class="cp-body">
+                <div class="cp-wheel" tabindex="0" role="slider" aria-label="Color wheel, use the arrow keys to move" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" data-cp-wheel><i data-cp-marker></i></div>
+                <div class="cp-side"><div class="cp-nail" data-cp-preview></div><div class="cp-code" data-cp-code aria-live="polite"></div></div>
+              </div>
+              <label class="cp-l" for="cp-range">Lighter or darker</label>
+              <input type="range" class="cp-range" id="cp-range" min="0" max="100" step="any" value="50" data-cp-range>
+              <div class="cp-l" id="cp-quick">Quick picks</div>
+              <div class="cp-sw" role="group" aria-labelledby="cp-quick">
+                ${QUICK_PICKS.map(([code, name]) => html`<button type="button" style="background:${code}" data-cp-quick="${code}"><span class="visually-hidden">${name}</span></button>`)}
+              </div>
+              <p class="cp-note">Colors can look a little different on each screen. We will match yours as closely as we can.</p>
+              <div class="cp-a"><button type="button" class="btn btn-secondary btn-sm" data-cp-all>Use on all fingers</button><button type="button" class="btn btn-primary btn-sm" data-cp-use>Use this color</button></div>
+            </div>`;
+}
 /** The owner's approved turnaround line (#26), on the form and its thanks page. */
 const TURNAROUND_LINE = 'Custom orders have different turnaround times based on how detailed the design is. We will confirm your ship date by email.';
 /** Sentences of the approved thank-you email (#26) that the thanks page repeats, so the two never disagree. */
@@ -206,13 +233,11 @@ customOrder.get('/', requireAuth, async (c) => {
                 </div>
                 <div class="co-finger-builder" data-co-finger hidden>
                   <label class="co-group-label">What do you want on each finger?</label>
-                  <p class="co-hint">Describe the color or design for each finger. Both hands will match unless you tell us otherwise.</p>
+                  <p class="co-hint">Pick a color for each finger, then add any design details. Both hands will match unless you tell us otherwise.</p>
                   <div class="co-fingers">
-                    <div class="co-finger"><div class="co-nail" aria-hidden="true"></div><input name="finger_thumb" maxlength="160" placeholder="e.g. sage green"><div class="co-finger-label">Thumb</div></div>
-                    <div class="co-finger"><div class="co-nail" aria-hidden="true"></div><input name="finger_index" maxlength="160" placeholder="e.g. glitter accent"><div class="co-finger-label">Index</div></div>
-                    <div class="co-finger"><div class="co-nail" aria-hidden="true"></div><input name="finger_middle" maxlength="160" placeholder="e.g. French tip"><div class="co-finger-label">Middle</div></div>
-                    <div class="co-finger"><div class="co-nail" aria-hidden="true"></div><input name="finger_ring" maxlength="160" placeholder="e.g. crystals"><div class="co-finger-label">Ring</div></div>
-                    <div class="co-finger"><div class="co-nail" aria-hidden="true"></div><input name="finger_pinky" maxlength="160" placeholder="e.g. solid pink"><div class="co-finger-label">Pinky</div></div>
+                    ${FINGERS.map(
+                      ([key, label]) => html`<div class="co-finger"><div class="co-finger-label">${label}</div><div class="co-nail" aria-hidden="true" data-cp-nail="${key}"></div><button type="button" class="cp-btn" data-cp-open="${key}" data-cp-name="${label.toLowerCase()}" hidden>Pick a color</button><input name="finger_${key}" maxlength="160" placeholder="${FINGER_PLACEHOLDERS[key]}"><input type="hidden" name="color_${key}" value=""></div>`
+                    )}
                   </div>
                 </div>
               </section>
@@ -252,9 +277,12 @@ customOrder.get('/', requireAuth, async (c) => {
                 <button type="submit" class="co-next" data-co-submit hidden>Request My Quote</button>
               </div>
             </form>
+            ${colorPicker()}
 
             <script src="/js/custom-order.js" defer></script>
             <script src="/js/nail-sizes.js" defer></script>
+            <script src="/js/color-math.js" defer></script>
+            <script src="/js/color-picker.js" defer></script>
           </div>
         </section>`,
     })

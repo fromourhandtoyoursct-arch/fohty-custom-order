@@ -9,7 +9,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { build } from 'esbuild';
 import { Hono } from 'hono';
 import { STUDIO_EMAIL } from '../src/lib/admin.ts';
-import { fingerColor, readBrief } from '../src/lib/custom-orders.ts';
+import { FINGERS, QUICK_PICKS, fingerColor, readBrief } from '../src/lib/custom-orders.ts';
 import { addUser, memoryDb } from './helpers/memory-db.ts';
 import { signedIn } from './helpers/signed-in.ts';
 
@@ -122,6 +122,39 @@ test('GET /custom-order has the size question in step 2 with "Send me all 24" ch
   assert.match(page, /<script src="\/js\/nail-sizes\.js" defer><\/script>/);
   // Catches: the finger section in step 3 sent open, before "No, I want variety" is picked (#43).
   assert.match(page, /class="co-finger-builder" data-co-finger hidden>/);
+});
+
+// Catches (#43): a finger missing its name, outline, color button or empty color field, a color sent prefilled,
+// the color button shown without JavaScript (not sent `hidden`), the old hint or color placeholders, or the
+// pop-up missing a part or sent open.
+test('GET /custom-order has a color button and an empty color field for each finger, and the pop-up closed', async () => {
+  const page = await (await call(customOrder, '/', {}, env(setup().db))).text();
+  const step3 = page.slice(page.indexOf('data-co-pane="3"'), page.indexOf('data-co-pane="4"'));
+  assert.match(step3, /<p class="co-hint">Pick a color for each finger, then add any design details\. Both hands will match unless you tell us otherwise\.<\/p>/);
+  const placeholders = ['e.g. glitter', 'e.g. glitter accent', 'e.g. French tip', 'e.g. crystals', 'e.g. line art'];
+  FINGERS.forEach(([key, label], i) => {
+    assert.match(step3, new RegExp(`<div class="co-finger"><div class="co-finger-label">${label}</div><div class="co-nail" aria-hidden="true" data-cp-nail="${key}"></div>`
+      + `<button type="button" class="cp-btn" data-cp-open="${key}" data-cp-name="${label.toLowerCase()}" hidden>Pick a color</button>`
+      + `<input name="finger_${key}" maxlength="160" placeholder="${placeholders[i]}"><input type="hidden" name="color_${key}" value=""></div>`), key);
+  });
+  assert.equal(step3.match(/>Pick a color<\/button>/g)?.length, 5);
+  assert.equal(step3.match(/name="color_/g)?.length, 5);
+  assert.doesNotMatch(step3, /sage green|solid pink|Describe the color/);
+
+  const pop = page.slice(page.indexOf('class="cp-scrim"'), page.indexOf('<script src="/js/custom-order.js"'));
+  assert.match(pop, /class="cp-scrim" data-cp-scrim hidden>/);
+  assert.match(pop, /class="cp" role="dialog" aria-modal="true" aria-labelledby="cp-title" data-cp hidden>/);
+  assert.match(pop, /<h2 id="cp-title">Color for your <span data-cp-finger>thumb<\/span><\/h2><button type="button" class="cp-x" aria-label="Close" data-cp-close>/);
+  assert.match(pop, /class="cp-wheel" tabindex="0"[^>]*><i data-cp-marker><\/i><\/div>/);
+  assert.match(pop, /class="cp-nail" data-cp-preview><\/div><div class="cp-code" data-cp-code/);
+  assert.match(pop, /<label class="cp-l" for="cp-range">Lighter or darker<\/label>\s*<input type="range" class="cp-range" id="cp-range" min="0" max="100" step="any"/);
+  for (const [code, name] of QUICK_PICKS) {
+    assert.match(pop, new RegExp(`<button type="button" style="background:${code}" data-cp-quick="${code}"><span class="visually-hidden">${name}</span></button>`), name);
+  }
+  assert.match(pop, /Colors can look a little different on each screen\. We will match yours as closely as we can\./);
+  assert.match(pop, />Use on all fingers<\/button><button type="button" class="btn btn-primary btn-sm" data-cp-use>Use this color<\/button>/);
+  // The math loads before the picker that reads its `coColor` global.
+  assert.match(page, /<script src="\/js\/color-math\.js" defer><\/script>\s*<script src="\/js\/color-picker\.js" defer><\/script>/);
 });
 
 // Catches: saved sizes not filling the form (still "Send me all 24", empty selects, the box hidden), the

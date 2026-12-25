@@ -26,6 +26,14 @@ export async function ensureCustomOrdersTable(db: D1Database): Promise<void> {
 /** The fingers of step 3 as [key, label]: the form's `finger_<key>` and `color_<key>` fields and the saved JSON's keys. */
 export const FINGERS = [['thumb', 'Thumb'], ['index', 'Index'], ['middle', 'Middle'], ['ring', 'Ring'], ['pinky', 'Pinky']] as const;
 
+/** The color picker's "Quick picks" (#43), as [code, name read by screen readers], in the approved mockup's order. */
+export const QUICK_PICKS = [
+  ['#FFFFFF', 'White'], ['#F3E3D7', 'Nude'], ['#F4C6CF', 'Light pink'], ['#E88FA5', 'Pink'],
+  ['#C8203F', 'Red'], ['#7A1F35', 'Burgundy'], ['#F28C5B', 'Coral'], ['#F6D365', 'Yellow'],
+  ['#7FB08F', 'Sage green'], ['#9FD3C7', 'Mint'], ['#8FB7E3', 'Sky blue'], ['#27406B', 'Navy'],
+  ['#B9A0DC', 'Lavender'], ['#8A6A52', 'Brown'], ['#9A9A9A', 'Grey'], ['#111111', 'Black'],
+] as const;
+
 /** A finger's color as sent or saved: a `#RRGGBB` code, or '' for any other value (#43). */
 export function fingerColor(v: unknown): string {
   return typeof v === 'string' && /^#[0-9A-Fa-f]{6}$/.test(v) ? v : '';
