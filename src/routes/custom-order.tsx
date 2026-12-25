@@ -10,6 +10,7 @@ import { alertFirstName, sendStudioAlert } from '../lib/alerts';
 import { turnstileWidget, verifyTurnstile } from '../lib/turnstile';
 import { STUDIO_EMAIL } from '../lib/admin';
 import { ensureCustomOrdersTable } from '../lib/custom-orders';
+import { NAIL_SIZES, SIZE_FINGERS, readSizesForm, sizesLine } from '../lib/nail-sizes';
 import { requireAuth, requireAuthFrom } from '../middleware/auth';
 import { MAX_PHOTOS, MAX_PHOTO_BYTES, MAX_TOTAL_BYTES, PHOTO_ACCEPT, PHOTO_HINT, savePhotos } from '../lib/order-photos';
 import type { Env, HonoVars } from '../types';
@@ -136,6 +137,25 @@ customOrder.get('/', requireAuth, async (c) => {
                         <span>${s}</span>
                       </label>`
                     )}
+                  </div>
+                </div>
+                <div class="co-group">
+                  <label class="co-group-label">Do you know your nail sizes?</label>
+                  <div class="co-pills">
+                    <label class="co-pill"><input type="radio" name="nail_sizes" value="all24" checked data-sz-mode><span>Send me all 24</span></label>
+                    <label class="co-pill"><input type="radio" name="nail_sizes" value="known" data-sz-mode><span>I know my sizes</span></label>
+                  </div>
+                  <p class="co-hint" data-sz-all>24 nails, XS through XL, so you can find your fit.</p>
+                  <div class="sz-box" data-sz-box hidden>
+                    <p class="sz-t">Pick a size for each finger</p>
+                    <p class="sz-hand" data-sz-hand hidden>Left hand</p>
+                    ${sizeRow('left')}
+                    <div class="sz-right" data-sz-right hidden>
+                      <p class="sz-hand">Right hand</p>
+                      ${sizeRow('right')}
+                    </div>
+                    <label class="sz-diff"><input type="checkbox" name="sizes_differ" value="1" data-sz-differ> My left and right hands are different</label>
+                    <p class="sz-n">We save these in your account for next time.</p>
                   </div>
                 </div>
                 <div class="co-row co-row-2">
@@ -323,6 +343,7 @@ customOrder.post('/submit', requireAuthFrom('/custom-order'), async (c) => {
     pinky: get('finger_pinky'),
   };
   const namedPhotos = get('photo_names').split('|').filter(Boolean).slice(0, MAX_PHOTOS);
+  const nailSizes = readSizesForm(get);
 
   if (!firstName || !email) {
     return c.redirect('/custom-order?error=missing_fields', 303);
@@ -347,17 +368,27 @@ customOrder.post('/submit', requireAuthFrom('/custom-order'), async (c) => {
   // Persist the brief so it shows up in /account, under the signed-in account (requireAuth).
   try {
     await ensureCustomOrdersTable(c.env.DB);
-    const brief = { firstName, lastName, email, phone, shape, length, quantity, deadline, styles, finishes, uniformity, fingers, dreamDesign, photoNames };
+    // nailSizes is left out (undefined) when the question was not answered.
+    const brief = { firstName, lastName, email, phone, shape, length, nailSizes: nailSizes ?? undefined, quantity, deadline, styles, finishes, uniformity, fingers, dreamDesign, photoNames };
     await c.env.DB.prepare(
       `INSERT INTO custom_orders (id, user_id, email, brief_json) VALUES (?, ?, ?, ?)`
     ).bind(ref, c.get('user_id')!, email.toLowerCase(), JSON.stringify(brief)).run();
   } catch (err) {
     console.warn('custom-order.persist.failed', err instanceof Error ? err.message : String(err));
   }
+  // Sizes given are saved on the account for next time; "Send me all 24" never clears them.
+  if (nailSizes && nailSizes !== 'all24') {
+    try {
+      await c.env.DB.prepare(`UPDATE users SET nail_sizes = ?, updated_at = unixepoch() WHERE id = ?`)
+        .bind(JSON.stringify(nailSizes), c.get('user_id')!).run();
+    } catch (err) {
+      console.warn('custom-order.sizes.failed', err instanceof Error ? err.message : String(err));
+    }
+  }
 
   const studioHtml = buildStudioEmail({
     ref, firstName, lastName, email, phone,
-    shape, length, quantity, deadline,
+    shape, length, sizes: sizesLine(nailSizes), quantity, deadline,
     styles, finishes, uniformity, fingers, dreamDesign, photoNames,
     ordersPage: bucket ? `${c.env.SITE_ORIGIN}/admin/orders` : undefined,
   });
@@ -388,6 +419,16 @@ customOrder.post('/submit', requireAuthFrom('/custom-order'), async (c) => {
   return c.redirect('/custom-order/thanks', 303);
 });
 
+/** One hand's five finger selects; public/js/custom-order.js shows the right hand's row. */
+function sizeRow(side: 'left' | 'right') {
+  return html`<div class="sz-grid">
+                      ${SIZE_FINGERS.map(([key, label]) => html`<label class="sz-f"><span>${label}</span><select name="size_${side}_${key}">
+                        <option value="">Select</option>
+                        ${NAIL_SIZES.map((s) => html`<option>${s}</option>`)}
+                      </select></label>`)}
+                    </div>`;
+}
+
 function errorMessage(code: string): string {
   switch (code) {
     case 'missing_fields': return 'Please fill in your first name and email.';
@@ -406,6 +447,8 @@ interface StudioEmailParams {
   ref: string;
   firstName: string; lastName: string; email: string; phone: string;
   shape: string; length: string; quantity: string; deadline: string;
+  /** sizesLine of the answer: '' (no row) when the question was not answered. */
+  sizes: string;
   styles: string[]; finishes: string[]; uniformity: string;
   fingers: { thumb: string; index: string; middle: string; ring: string; pinky: string };
   dreamDesign: string;
@@ -436,6 +479,7 @@ function buildStudioEmail(p: StudioEmailParams): string {
           ${row('Phone', p.phone)}
           ${row('Shape', p.shape)}
           ${row('Length', p.length)}
+          ${row('Nail sizes', p.sizes)}
           ${row('Quantity', p.quantity)}
           ${row('Need by', p.deadline)}
           ${listRow('Styles', p.styles)}

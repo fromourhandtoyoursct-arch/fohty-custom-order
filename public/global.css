@@ -2418,6 +2418,21 @@ p { margin-bottom: 1em; }
   font-weight: 500; color: #5a7a68;
 }
 
+/* "Do you know your nail sizes?" box (#40), from the approved mockup; custom-order.js shows it and the right hand's row. */
+.sz-box { margin-top: 14px; padding: 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--cream); }
+.sz-t { margin: 0 0 12px; color: var(--ink); font-size: 15px; }
+.sz-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.sz-f { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--ink-2); text-align: center; }
+.sz-f select {
+  padding: 11px 8px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--paper); font: inherit; font-size: 16px; color: var(--ink); text-align: center;
+}
+.sz-diff { display: flex; gap: 9px; align-items: center; margin-top: 14px; font-size: 14px; color: var(--ink-2); }
+.sz-n { margin: 12px 0 0; font-size: 14px; color: var(--ink-2); }
+.sz-hand { margin: 0 0 8px; font-size: 14px; font-weight: 500; color: var(--ink); }
+.sz-right { margin-top: 14px; }
+@media (max-width: 560px) { .sz-grid { grid-template-columns: 1fr 1fr 1fr; } }
+
 .co-nav {
   display: flex; justify-content: space-between; align-items: center;
   gap: 12px; margin-top: 12px;

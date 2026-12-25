@@ -191,7 +191,8 @@ Background: #3d6b4f
 - Progress bar: You → Nails → Design → Finish
 - 4-step form in white card:
   - Step 1 (You): First Name*, Last Name, Email*, Phone. Only name + email required.
-  - Step 2 (Nails): Shape pills (single-select), Length pills (single-select), Quantity dropdown, Deadline date
+  - Step 2 (Nails): Shape pills (single-select), Length pills (single-select), "Do you know your nail sizes?" (see below), Quantity dropdown, Deadline date
+  - Nail sizes question: pills "Send me all 24" (chosen at first, with the line "24 nails, XS through XL, so you can find your fit.") and "I know my sizes", which opens a box with a select per finger (Thumb, Pointer, Middle, Ring, Pinky; XS, S, M, L, XL), the checkbox "My left and right hands are different" (adds a Right hand row) and "We save these in your account for next time." An empty finger never blocks the order and any other size is dropped. Sizes given are kept on the order and on the account (users.nail_sizes); "Send me all 24" never clears them. The studio email and /admin/orders show the sizes per finger ("not given" for an empty one) or "All 24"; customer emails never show sizes.
   - Step 3 (Design): Style pills (MULTI-select: Solid Color, French Tip, Ombre/Gradient, Glitter/Shimmer, Nail Art, Line Art, Foil, Crystals, Charms, Themed/Character, Other, Not Sure Yet), Finish pills (MULTI-select), Same design on all fingers (single-select with conditional finger builder)
   - Step 4 (Final touches): Dream design textarea, Photo upload, Submit
 - Confirmation: checkmark, "You're All Set!", live Instagram link, sign-off

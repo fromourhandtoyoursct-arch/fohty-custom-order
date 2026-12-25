@@ -47,7 +47,10 @@ function photoList(ref: string, names: string[], saved: Map<string, string>) {
           })}</dd>`;
 }
 
-/** Every field of an order as [label, value], in the order the page and the Excel download show them. */
+/**
+ * Every field of an order as [label, value], in the order the page and the Excel download show them.
+ * The page also adds "Nail sizes" after Length (renderOrder); the Excel download has no sizes column.
+ */
 function orderFields(o: OrderRow): [string, string][] {
   const b = readBrief(o.brief_json);
   const submitted = new Date(o.created_at * 1000);
@@ -71,6 +74,7 @@ function orderFields(o: OrderRow): [string, string][] {
 }
 
 function renderOrder(o: OrderRow, token: string, filter: string, saved: Map<string, string>) {
+  const b = readBrief(o.brief_json);
   return html`<article class="adm-order">
         <h2 class="adm-order-ref">${o.id}</h2>
         <form class="adm-status" method="post" action="/admin/orders/${encodeURIComponent(o.id)}/status">
@@ -93,7 +97,11 @@ function renderOrder(o: OrderRow, token: string, filter: string, saved: Map<stri
         </form>` : ''}
         <dl class="adm-fields">
           ${orderFields(o).map(([label, value]) =>
-            label === 'Photos' ? photoList(o.id, readBrief(o.brief_json).photos, saved) : field(label, value))}
+            label === 'Photos' ? photoList(o.id, b.photos, saved)
+            // The size answer sits after Length, as on the form; an order with no answer has no line.
+            : label === 'Length' && b.sizes ? html`${field(label, value)}
+          ${field('Nail sizes', b.sizes)}`
+            : field(label, value))}
           ${o.paid_at === null ? '' : field('Paid', formatEastern(new Date(o.paid_at * 1000)))}
         </dl>
       </article>`;

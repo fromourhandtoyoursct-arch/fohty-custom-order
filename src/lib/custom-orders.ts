@@ -4,6 +4,7 @@ import { buyerEmailHtml, longDate, P_STYLE, SIGN_OFF_TEXT } from './buyer-emails
 import { escapeAttr, escapeHtml, sendEmail } from './email';
 import { parseDeliverOn } from './gift-delivery';
 import { formatMoneyCents } from './money';
+import { sizesLine } from './nail-sizes';
 import { SquareApiError, squareFetch } from './square';
 import { easternDate, formatEastern } from './version';
 import type { Env } from '../types';
@@ -40,6 +41,8 @@ export function readBrief(json: string) {
     phone: text(raw.phone),
     shape: text(raw.shape),
     length: text(raw.length),
+    // '' for an order sent before the size question (no answer), so it shows no size line.
+    sizes: sizesLine(raw.nailSizes),
     quantity: text(raw.quantity),
     deadline: text(raw.deadline),
     styles: list(raw.styles).join(', '),

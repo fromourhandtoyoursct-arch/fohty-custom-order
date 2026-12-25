@@ -32,13 +32,14 @@ test('readBrief returns every field the form saves', () => {
   const brief = {
     firstName: 'Olive', lastName: 'Old', email: 'olive@example.test', phone: '555-0100',
     shape: 'Almond', length: 'Short', quantity: '2', deadline: '2026-12-20',
+    nailSizes: { left: ['L', 'M', 'M', 'S', ''], right: null },
     styles: ['French Tip', 'Foil'], finishes: ['Matte'], uniformity: 'No, I want variety',
     fingers: { thumb: 'crystals', index: 'dots', middle: 'gold', ring: 'stripe', pinky: 'plain' },
     dreamDesign: 'Winter frost', photoNames: ['nails.png', 'idea.jpg'],
   };
   assert.deepEqual(readBrief(JSON.stringify(brief)), {
     name: 'Olive Old', email: 'olive@example.test', phone: '555-0100',
-    shape: 'Almond', length: 'Short', quantity: '2', deadline: '2026-12-20',
+    shape: 'Almond', length: 'Short', sizes: 'Thumb L, Pointer M, Middle M, Ring S, Pinky not given', quantity: '2', deadline: '2026-12-20',
     styles: 'French Tip, Foil', finishes: 'Matte', uniformity: 'No, I want variety',
     fingers: [['Thumb', 'crystals'], ['Index', 'dots'], ['Middle', 'gold'], ['Ring', 'stripe'], ['Pinky', 'plain']],
     dreamDesign: 'Winter frost', photos: ['nails.png', 'idea.jpg'],
@@ -48,7 +49,7 @@ test('readBrief returns every field the form saves', () => {
 // Catches: blank, missing or unreadable fields that are dropped instead of shown empty.
 test('readBrief gives every field blank for an empty or unreadable brief', () => {
   const blank = {
-    name: '', email: '', phone: '', shape: '', length: '', quantity: '', deadline: '',
+    name: '', email: '', phone: '', shape: '', length: '', sizes: '', quantity: '', deadline: '',
     styles: '', finishes: '', uniformity: '',
     fingers: [['Thumb', ''], ['Index', ''], ['Middle', ''], ['Ring', ''], ['Pinky', '']],
     dreamDesign: '', photos: [],

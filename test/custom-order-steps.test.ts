@@ -33,11 +33,14 @@ function load() {
   const parts: Record<string, ReturnType<typeof el>> = {
     '[data-co-next]': el(), '[data-co-submit]': el({ hidden: true }),
     '[data-co-prev]': el({ hidden: true }), '[data-co-back-shop]': el(), '[data-co-fill]': el(),
+    '[data-sz-box]': el({ hidden: true }), '[data-sz-all]': el(), '[data-sz-right]': el({ hidden: true }),
+    '[data-sz-hand]': el({ hidden: true }), '[data-sz-differ]': el({ checked: false }),
   };
   panes.forEach((p, i) => { parts[`[data-co-pane="${i + 1}"]`] = p; });
+  const modes = [el({ value: 'all24', checked: true }), el({ value: 'known', checked: false })];
   const document = {
     querySelector: (sel: string) => parts[sel] ?? null,
-    querySelectorAll: (sel: string) => (sel === '[data-co-pane]' ? panes : []),
+    querySelectorAll: (sel: string) => (sel === '[data-co-pane]' ? panes : sel === '[data-sz-mode]' ? modes : []),
   };
   runInNewContext(src, { document });
   const shown = () => panes.filter((p) => !p.hidden).map((p) => p.dataset.coPane);
@@ -47,8 +50,25 @@ function load() {
   });
   const next = () => parts['[data-co-next]'].listeners.click({});
   const back = () => parts['[data-co-prev]'].listeners.click({});
-  return { name, shown, buttons, next, back };
+  return { name, shown, buttons, next, back, parts, modes };
 }
+
+// Catches: "I know my sizes" not opening the size box (or leaving the 24-nails line), "Send me all 24"
+// not closing it, or the "different hands" checkbox not showing the right hand's row and the hand labels.
+test('the size pills swap the box and the 24-nails line; the checkbox shows the second row', () => {
+  const { parts, modes } = load();
+  const pick = (i: number) => { modes.forEach((m, j) => { (m as { checked?: boolean }).checked = i === j; m.listeners.change({}); }); };
+  const seen = () => ({ box: !parts['[data-sz-box]'].hidden, all: !parts['[data-sz-all]'].hidden });
+  pick(1);
+  assert.deepEqual(seen(), { box: true, all: false });
+  const differ = parts['[data-sz-differ]'] as ReturnType<typeof el> & { checked: boolean };
+  differ.checked = true; differ.listeners.change({});
+  assert.deepEqual([parts['[data-sz-right]'].hidden, parts['[data-sz-hand]'].hidden], [false, false]);
+  differ.checked = false; differ.listeners.change({});
+  assert.deepEqual([parts['[data-sz-right]'].hidden, parts['[data-sz-hand]'].hidden], [true, true]);
+  pick(0);
+  assert.deepEqual(seen(), { box: false, all: true });
+});
 
 // Catches: more than one pane left showing, or Next/submit/Back/shop link out of step with the pane shown.
 test('Next and Back show only the current pane and swap the buttons per step', () => {

@@ -88,8 +88,10 @@ beforeEach(() => {
     SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't',
     SQUARE_WEBHOOK_SIGNATURE_KEY: SIG_KEY, WEBHOOK_NOTIFICATION_URL: HOOK_URL,
   };
+  // With nail sizes, so the word-for-word checks of the confirmed, reminder and closed emails
+  // also catch a customer email that starts to show the sizes (#40: they never do).
   sql.prepare(`INSERT INTO custom_orders (id, email, status, brief_json, created_at) VALUES ('FOTHY-CO-ABC', ?, 'in-progress', ?, 1000)`)
-    .run(BUYER, JSON.stringify({ firstName: 'Casey', lastName: 'Rowe', email: BUYER }));
+    .run(BUYER, JSON.stringify({ firstName: 'Casey', lastName: 'Rowe', email: BUYER, nailSizes: { left: ['L', 'M', 'M', 'S', 'XS'], right: null } }));
 });
 
 /** Signs a user in the way createSession does: a sessions row keyed by the cookie token's hash. */

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 // Migrations that cannot be re-run (SQLite has no ADD COLUMN IF NOT EXISTS): apply
 // them only through wrangler's migration tool (`npm run migrate:remote`, which runs
 // `npm run db:migrate`), which records them in d1_migrations.
-export const ONE_SHOT = ['0003_gift_delivery.sql', '0007_gift_reminders.sql', '0009_gift_delivered_note.sql', '0011_custom_order_confirm.sql'];
+export const ONE_SHOT = ['0003_gift_delivery.sql', '0007_gift_reminders.sql', '0009_gift_delivered_note.sql', '0011_custom_order_confirm.sql', '0013_nail_sizes.sql'];
 
 const NONE = 'No migrations to apply!';
 const PENDING = 'Migrations to be applied:';
