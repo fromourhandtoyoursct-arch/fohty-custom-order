@@ -151,6 +151,24 @@ export async function confirmCustomOrder(
   return { kind: 'sent', url: link.url, email: order.email, cents, shipBy };
 }
 
+/** A confirmed custom order as the paid thank-you reads it (src/lib/buyer-emails.ts sendBuyerThankYou). */
+export interface PaidCustomOrder { shipBy: string; firstName: string; email: string }
+
+/**
+ * A paid Square order that is a confirmed custom order's (custom_orders.square_order_id, set by
+ * confirmCustomOrder): marks it Paid with paid_at, once (a repeated payment event moves neither),
+ * and returns its ship-by date, buyer first name and email for the thank-you. Null for any other
+ * order, or a custom order paid through a link with no confirmed ship-by date.
+ */
+export async function markCustomOrderPaid(db: D1Database, squareOrderId: string, now: Date): Promise<PaidCustomOrder | null> {
+  await db.prepare(`UPDATE custom_orders SET status = 'paid', paid_at = ? WHERE square_order_id = ? AND paid_at IS NULL`)
+    .bind(Math.floor(now.getTime() / 1000), squareOrderId).run();
+  const row = await db.prepare(`SELECT email, brief_json, ship_by FROM custom_orders WHERE square_order_id = ? LIMIT 1`)
+    .bind(squareOrderId).first<{ email: string; brief_json: string; ship_by: string | null }>();
+  if (!row?.ship_by) return null;
+  return { shipBy: row.ship_by, firstName: alertFirstName(readBrief(row.brief_json).name), email: row.email };
+}
+
 /** Email 2 of #26's approved wording, word for word: "When you press Confirm". */
 export function confirmedEmail(firstName: string, cents: number, shipBy: string, url: string): { subject: string; html: string; text: string } {
   const subject = 'Your custom order is confirmed';

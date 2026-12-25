@@ -100,6 +100,7 @@ function renderOrder(o: OrderRow, token: string, filter: string, saved: Map<stri
         <dl class="adm-fields">
           ${orderFields(o).map(([label, value]) =>
             label === 'Photos' ? photoList(o.id, readBrief(o.brief_json).photos, saved) : field(label, value))}
+          ${o.paid_at === null ? '' : field('Paid', formatEastern(new Date(o.paid_at * 1000)))}
         </dl>
       </article>`;
 }
@@ -180,7 +181,7 @@ admin.get('/orders.xlsx', async (c) => {
   const orders = await studioOrders(c.env.DB, c.get('user_id'), filter);
   if (!orders) return c.notFound();
   // The labels come from a blank order, so a filter with no orders still downloads the header row.
-  const header = ['Status', ...orderFields({ id: '', brief_json: '{}', created_at: 0, status: 'new', confirmed_at: null }).map(([label]) => label)];
+  const header = ['Status', ...orderFields({ id: '', brief_json: '{}', created_at: 0, status: 'new', confirmed_at: null, paid_at: null }).map(([label]) => label)];
   const rows = orders.map((o) => [customOrderStatusLabel(o.status), ...orderFields(o).map(([, value]) => value)]);
   c.header('Cache-Control', 'no-store');
   c.header('Content-Type', XLSX_TYPE);

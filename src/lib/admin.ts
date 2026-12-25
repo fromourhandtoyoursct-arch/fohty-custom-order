@@ -31,8 +31,11 @@ export function customOrderStatusLabel(saved: unknown): string {
   return ORDER_STATUSES.find(([value]) => value === status)![1];
 }
 
-/** confirmed_at: when the studio confirmed it (src/lib/custom-orders.ts confirmCustomOrder), null before. */
-export interface OrderRow { id: string; brief_json: string; created_at: number; status: OrderStatus; confirmed_at: number | null }
+/**
+ * confirmed_at: when the studio confirmed it (src/lib/custom-orders.ts confirmCustomOrder), null before;
+ * paid_at: when its pay link was paid (markCustomOrderPaid), null before.
+ */
+export interface OrderRow { id: string; brief_json: string; created_at: number; status: OrderStatus; confirmed_at: number | null; paid_at: number | null }
 
 /** True only when the signed-in user id belongs to the studio account. */
 export async function isStudioUser(db: D1Database, userId: number | null | undefined): Promise<boolean> {
@@ -53,7 +56,7 @@ export async function studioOrders(
 ): Promise<OrderRow[] | null> {
   if (!(await isStudioUser(db, userId))) return null;
   const rows = await db.prepare(
-    `SELECT id, status, brief_json, created_at, confirmed_at FROM custom_orders ORDER BY created_at DESC, rowid DESC`
+    `SELECT id, status, brief_json, created_at, confirmed_at, paid_at FROM custom_orders ORDER BY created_at DESC, rowid DESC`
   ).all<Omit<OrderRow, 'status'> & { status: unknown }>();
   const orders = (rows.results ?? []).map((r) => ({ ...r, status: orderStatus(r.status) }));
   return isOrderStatus(filter)

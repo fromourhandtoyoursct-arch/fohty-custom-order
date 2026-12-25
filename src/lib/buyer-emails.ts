@@ -6,7 +6,8 @@
  *   - Ready-made set order (a shop cart checkout in checkout_attempts): the set names and
  *     the shipping line for the chosen method.
  *   - Custom order (order metadata fothy_kind custom_order, set on the pay link the studio makes
- *     on /admin/orders, src/lib/custom-orders.ts): the 3 to 5 business days line.
+ *     on /admin/orders, src/lib/custom-orders.ts): a confirmed one gets #26's approved paid wording
+ *     with its ship-by date; one paid through the older hand-made link, the 3 to 5 business days line.
  * Quiz plans have their own confirmation (src/lib/style-quiz-orders.ts); other orders get none.
  * The order id is claimed in buyer_emails (migrations/0008_buyer_emails.sql) before sending,
  * so repeated payment events send nothing more. Transactional: no marketing footer.
@@ -21,6 +22,7 @@ import { safeLog } from './redact';
 import { squareFetch, SquareApiError } from './square';
 import { QUIZ_CART_PREFIX } from './style-quiz-orders';
 import { easternDate } from './version';
+import type { PaidCustomOrder } from './custom-orders';
 import type { Env } from '../types';
 
 const THANK_YOU_SUBJECT = 'Thank you for your purchase';
@@ -59,8 +61,12 @@ interface ThankYouContent {
   receiptUrl: string;
 }
 
-/** Send the buyer's thank-you once for this paid order; a buyer with no email is logged and skipped. */
-export async function sendBuyerThankYou(env: Env, payment: PaidPayment, now: Date): Promise<void> {
+/**
+ * Send the buyer's thank-you once for this paid order; a buyer with no email is logged and skipped.
+ * `custom` is the confirmed custom order this payment is for (src/lib/custom-orders.ts
+ * markCustomOrderPaid), whose thank-you is #26's approved wording with its ship-by date.
+ */
+export async function sendBuyerThankYou(env: Env, payment: PaidPayment, now: Date, custom: PaidCustomOrder | null): Promise<void> {
   const orderId = payment.order_id;
   // Only Square's 404 means there is no such order; any other failure throws, so the
   // webhook fails and Square's retry sends the thank-you.
@@ -85,7 +91,9 @@ export async function sendBuyerThankYou(env: Env, payment: PaidPayment, now: Dat
   else return;
 
   // The payment's email, then the gift form's sender email (#21), then the shop cart's.
-  const to = (payment.buyer_email_address ?? '').trim() || (meta['gift_sender_email'] ?? '').trim() || (kind === 'set' ? (checkout?.email ?? '').trim() : '');
+  const confirmed = kind === 'custom' ? custom : null;
+  const to = (payment.buyer_email_address ?? '').trim() || (meta['gift_sender_email'] ?? '').trim()
+    || (kind === 'set' ? (checkout?.email ?? '').trim() : '') || (confirmed?.email ?? '').trim();
   if (!to) {
     safeLog('buyer_email.skipped', { reason: 'no_buyer_email', order_id: orderId, kind });
     return;
@@ -122,7 +130,7 @@ export async function sendBuyerThankYou(env: Env, payment: PaidPayment, now: Dat
   ).bind(orderId, kind, to, content.buyerFirstName, content.recipientFirstName).first<{ order_id: string }>();
   if (!claim) return; // Already sent for this order.
 
-  const result = await sendEmail(env, { to, ...thankYouEmail(content) });
+  const result = await sendEmail(env, { to, ...(confirmed ? paidCustomEmail(confirmed) : thankYouEmail(content)) });
   if (!result.ok) {
     // Release the claim and fail the webhook, so Square's retry sends it.
     await env.DB.prepare(`DELETE FROM buyer_emails WHERE order_id = ?`).bind(orderId).run();
@@ -187,6 +195,20 @@ function thankYouEmail(c: ThankYouContent): { subject: string; html: string; tex
     SIGN_OFF_TEXT,
   ].join('\n\n');
   return { subject: THANK_YOU_SUBJECT, html, text };
+}
+
+/** Email 5 of #26's approved wording, word for word: "When they pay", a confirmed custom order. */
+function paidCustomEmail(c: PaidCustomOrder): { subject: string; html: string; text: string } {
+  const lines = [
+    `Hi${c.firstName ? ` ${c.firstName}` : ''},`,
+    'Thank you for your purchase! We received your payment and we are ready to start on your custom set.',
+    `It ships by ${longDate(c.shipBy)}. We will email your tracking number when it is on the way.`,
+  ];
+  return {
+    subject: THANK_YOU_SUBJECT,
+    html: buyerEmailHtml(THANK_YOU_SUBJECT, lines.map((l) => `<p style="${P_STYLE}">${escapeHtml(l)}</p>`).join('\n        ')),
+    text: [...lines, SIGN_OFF_TEXT].join('\n\n'),
+  };
 }
 
 export const P_STYLE = 'font-family:Jost,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.55;color:#5a7a68;margin:0 0 14px;';

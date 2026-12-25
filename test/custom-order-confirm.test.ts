@@ -1,11 +1,13 @@
 // The studio's Confirm on /admin/orders (#26, slice 2): a price and ship-by date make one Square pay
 // link for the custom order and one confirmation email in the approved wording, once per order, and
-// only for the studio. Runs through the whole Worker (session, CSRF) over the in-memory D1 with the
+// only for the studio; the paid event for it (slice 3) sends the approved paid thank-you once and shows
+// the order Paid. Runs through the whole Worker (session, CSRF) over the in-memory D1 with the
 // real migrations, with Square and Resend stubbed. Imports the loader hooks first, so it also runs
 // alone with `node --test`.
 import '../scripts/ts-hooks.mjs';
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { addUser, memoryDb } from './helpers/memory-db.ts';
 
@@ -16,6 +18,8 @@ const { sha256Base64Url } = await import('../src/lib/crypto.ts');
 const BUYER = 'casey@example.test';
 const ORIGIN = 'https://shop.example.test';
 const LINK_URL = 'https://square.link/u/CUSTOM1';
+const HOOK_URL = `${ORIGIN}/api/webhooks/square`;
+const SIG_KEY = 'sig-key';
 const ctx = { waitUntil() {}, passThroughOnException() {}, props: {} } as unknown as ExecutionContext;
 
 /** Bodies POSTed to Square's payment-links endpoint. */
@@ -38,6 +42,14 @@ before(() => {
       linkBodies.push(JSON.parse(String(init?.body ?? '{}')));
       return Response.json({ payment_link: { id: 'PL1', url: LINK_URL, order_id: 'SQ-CUSTOM-1' } });
     }
+    // The Square order the pay link made, as GET /v2/orders/:id returns it once paid.
+    if (url.pathname === '/v2/orders/SQ-CUSTOM-1') {
+      return Response.json({ order: {
+        id: 'SQ-CUSTOM-1', state: 'COMPLETED', total_money: { amount: 6890, currency: 'USD' },
+        line_items: [{ name: 'Custom set', quantity: '1' }],
+        metadata: { fothy_kind: 'custom_order', fothy_custom_order_id: 'FOTHY-CO-ABC' },
+      } });
+    }
     // 404, not 5xx: squareFetch retries 5xx with backoff.
     return new Response('not stubbed', { status: 404 });
   }) as typeof fetch;
@@ -59,6 +71,7 @@ beforeEach(() => {
     DB: m.db, CACHE: { get: async () => null }, SITE_ORIGIN: ORIGIN, EMAIL_FROM_NAME: 'Test',
     RESEND_API_KEY: 'k', EMAIL_FROM: 'noreply@example.test', SQUARE_LOCATION_ID: 'L1',
     SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't',
+    SQUARE_WEBHOOK_SIGNATURE_KEY: SIG_KEY, WEBHOOK_NOTIFICATION_URL: HOOK_URL,
   };
   sql.prepare(`INSERT INTO custom_orders (id, email, status, brief_json, created_at) VALUES ('FOTHY-CO-ABC', ?, 'in-progress', ?, 1000)`)
     .run(BUYER, JSON.stringify({ firstName: 'Casey', lastName: 'Rowe', email: BUYER }));
@@ -155,6 +168,57 @@ test('a confirmed order set back to In progress gets no Confirm form and no seco
   assert.equal(linkBodies.length, 1);
   assert.equal(mails.length, 1);
   assert.equal((savedOrder() as { payment_link_id: string }).payment_link_id, 'PL1', 'the first link stands');
+});
+
+/** A signed payment.updated for the confirmed order's Square order, each with a new event id as Square's repeats have. */
+let eventSeq = 0;
+async function paid() {
+  const body = JSON.stringify({
+    merchant_id: 'M1', type: 'payment.updated', event_id: `ev-${++eventSeq}`, created_at: '2026-12-25T17:02:11.000Z',
+    data: { type: 'payment', id: 'PAY-1', object: { payment: {
+      id: 'PAY-1', order_id: 'SQ-CUSTOM-1', status: 'COMPLETED', location_id: 'L1',
+      total_money: { amount: 6890, currency: 'USD' }, buyer_email_address: BUYER,
+      receipt_url: 'https://squareup.com/receipt/preview/PAY-1',
+    } } },
+  });
+  const sig = createHmac('sha256', SIG_KEY).update(HOOK_URL + body).digest('base64');
+  const res = await worker.fetch(new Request(HOOK_URL, {
+    method: 'POST', body, headers: { 'content-type': 'application/json', 'x-square-hmacsha256-signature': sig },
+  }), env as never, ctx);
+  assert.equal(res.status, 200, await res.text());
+}
+
+// Catches: a paid confirmed custom order told the fixed 3 to 5 business days line instead of its ship-by
+// date, an order left Confirmed with no paid_at on /admin/orders, and a repeated paid event emailing again.
+test('a paid event for a confirmed order: one approved thank-you with the ship-by date, Paid with paid_at; a repeat sends nothing', async () => {
+  const studio = await signIn(STUDIO_EMAIL);
+  assert.equal((await confirm(studio)).status, 200);
+  mails = [];
+
+  await paid();
+  assert.equal(mails.length, 1);
+  assert.deepEqual(mails[0].to, [BUYER]);
+  assert.equal(mails[0].subject, 'Thank you for your purchase');
+  assert.equal(mails[0].text, [
+    'Hi Casey,',
+    'Thank you for your purchase! We received your payment and we are ready to start on your custom set.',
+    'It ships by January 15, 2099. We will email your tracking number when it is on the way.',
+    'With love,\nFrom Our Hand To Yours',
+  ].join('\n\n'));
+  assert.ok(!mails[0].html?.includes('3 to 5'), 'no fixed 3 to 5 business days line in the html');
+
+  const row = sql.prepare(`SELECT status, paid_at FROM custom_orders WHERE id = 'FOTHY-CO-ABC'`).get() as { status: string; paid_at: number | null };
+  assert.equal(row.status, 'paid');
+  assert.ok(typeof row.paid_at === 'number', 'paid_at set');
+  const cookie = `__Host-csrf=fixedcsrftoken; __Host-session=${studio}`;
+  const list = await (await worker.fetch(new Request(`${ORIGIN}/admin/orders`, { headers: { cookie } }), env as never, ctx)).text();
+  assert.ok(list.includes('<option value="paid" selected>Paid</option>'), 'the order shows Paid');
+  assert.ok(list.includes('<dt>Paid</dt>'), 'the order shows when it was paid');
+
+  await paid();
+  assert.equal(mails.length, 1, 'a repeated paid event sends no second email');
+  const after = sql.prepare(`SELECT paid_at FROM custom_orders WHERE id = 'FOTHY-CO-ABC'`).get() as { paid_at: number };
+  assert.equal(after.paid_at, row.paid_at, 'a repeat leaves paid_at as it was');
 });
 
 // Catches: Confirm open to anyone but the studio, or a refusal that still saves, links or emails.

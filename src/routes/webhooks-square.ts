@@ -4,6 +4,7 @@ import { refreshCatalog } from '../lib/catalog';
 import { activateGiftCardsForOrder } from '../lib/giftcards';
 import { safeLog } from '../lib/redact';
 import { sendBuyerThankYou } from '../lib/buyer-emails';
+import { markCustomOrderPaid } from '../lib/custom-orders';
 import { formatMoneyCents } from '../lib/money';
 import { sendGiftForOrder } from '../lib/gift-delivery';
 import { markGiftPurchasePaid } from '../lib/gift-purchases';
@@ -179,7 +180,11 @@ async function handlePaymentEvent(env: Env, event: SquareWebhookEvent): Promise<
     // order (src/lib/buyer-emails.ts). Before the gift send, as the gift's "has received your
     // gift" note goes to the buyer a sent thank-you stores; a failed send is thrown at the end,
     // so Square retries it (and that retry sends the note) without holding back the recipient's gift.
-    const thankYouError = await sendBuyerThankYou(env, { ...payment, order_id: payment.order_id }, new Date())
+    // A confirmed custom order (#26) shows Paid on /admin/orders first and its thank-you carries the
+    // ship-by date; a failed save throws, so Square retries.
+    const now = new Date();
+    const customOrder = await markCustomOrderPaid(env.DB, payment.order_id, now);
+    const thankYouError = await sendBuyerThankYou(env, { ...payment, order_id: payment.order_id }, now, customOrder)
       .then(() => null, (err: unknown) => err);
 
     // Subscription-style gift purchases (Gift a Set / Gift a Subscription) leave
