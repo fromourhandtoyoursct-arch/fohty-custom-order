@@ -197,6 +197,7 @@ account.get('/', async (c) => {
   return c.html(
     Layout({
       c,
+      noindex: true,
       title: 'Account',
       children: html`
         <section style="padding-bottom: 64px;">
@@ -256,6 +257,7 @@ account.get('/orders', async (c) => {
   return c.html(
     Layout({
       c,
+      noindex: true,
       title: 'Orders',
       children: html`
         <section style="padding-bottom: 64px;">
@@ -309,6 +311,7 @@ account.get('/orders/:id', async (c) => {
   return c.html(
     Layout({
       c,
+      noindex: true,
       title: `Order ${order.id.slice(0, 8)}`,
       children: html`
         <section style="padding-bottom: 64px;">
@@ -358,6 +361,7 @@ account.get('/subscriptions', async (c) => {
   return c.html(
     Layout({
       c,
+      noindex: true,
       title: 'Subscriptions',
       children: html`
         <section style="padding-bottom: 64px;">
@@ -461,6 +465,7 @@ account.get('/addresses', async (c) => {
   return c.html(
     Layout({
       c,
+      noindex: true,
       title: 'Addresses',
       children: html`
         <section style="padding-bottom: 64px;">
@@ -509,6 +514,7 @@ async function renderSettings(c: AccountCtx) {
   return c.html(
     Layout({
       c,
+      noindex: true,
       title: 'Settings',
       children: html`
         <section style="padding-bottom: 64px;">
@@ -551,6 +557,7 @@ account.get('/custom-orders', async (c) => {
   return c.html(
     Layout({
       c,
+      noindex: true,
       title: 'Custom orders',
       children: html`
         <section style="padding-bottom: 64px;">
@@ -627,6 +634,7 @@ account.post('/subscriptions/:id/cancel', async (c) => {
 function orderNotFound(c: any) {
   return Layout({
     c,
+    noindex: true,
     title: 'Order not found',
     children: html`<section class="section"><div class="container narrow-col">
       <h1>Order not found</h1>

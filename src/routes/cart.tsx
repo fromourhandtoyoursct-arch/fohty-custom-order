@@ -24,6 +24,7 @@ cart.get('/', async (c) => {
     return c.html(
       Layout({
         c,
+        noindex: true,
         title: 'Your bag',
         children: html`
           <section class="section-y">
@@ -65,6 +66,7 @@ function bagPage(c: Context<{ Bindings: Env; Variables: HonoVars }>, hydrated: B
   const totalCents = hydrated.subtotal_cents + shippingCents;
   return Layout({
       c,
+      noindex: true,
       title: 'Your bag',
       children: html`
         <section style="padding-bottom: 64px;">

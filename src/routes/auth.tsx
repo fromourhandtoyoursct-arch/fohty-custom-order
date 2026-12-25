@@ -41,6 +41,7 @@ auth.get('/login', (c) => {
   return c.html(
     Layout({
       c,
+      noindex: true,
       title: 'Sign in',
       children: html`
         <section class="section">
@@ -122,6 +123,7 @@ auth.get('/auth/magic/:token', async (c) => {
     return c.html(
       Layout({
         c,
+        noindex: true,
         title: 'Confirm sign in',
         children: html`
           <section class="section">
@@ -178,6 +180,7 @@ auth.post('/logout', async (c) => {
 function authErrorPage(c: any, message: string) {
   return Layout({
     c,
+    noindex: true,
     title: 'Sign-in error',
     children: html`
       <section class="section">

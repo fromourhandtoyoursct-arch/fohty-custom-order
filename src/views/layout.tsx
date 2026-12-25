@@ -10,6 +10,8 @@ interface LayoutProps {
   title: string;
   description?: string;
   canonical?: string;
+  /** Utility pages (sign-in, bag, search, account): ask search engines not to index the page. */
+  noindex?: boolean;
   children: any;
 }
 
@@ -46,7 +48,7 @@ function isCurrent(path: string, href: string): boolean {
   return path === href || path.startsWith(`${href}/`);
 }
 
-export function Layout({ c, title, description, canonical, children }: LayoutProps) {
+export function Layout({ c, title, description, canonical, noindex, children }: LayoutProps) {
   const env = c.env;
   const pageTitle = title === env.EMAIL_FROM_NAME ? title : `${title} · ${env.EMAIL_FROM_NAME}`;
   const desc = description ?? 'Hand-crafted press-on nail sets. From Our Hand To Yours.';
@@ -65,6 +67,7 @@ export function Layout({ c, title, description, canonical, children }: LayoutPro
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${pageTitle}</title>
   <meta name="description" content="${desc}">
+  ${noindex ? html`<meta name="robots" content="noindex">` : ''}
   <link rel="canonical" href="${canon}">
   <meta property="og:title" content="${pageTitle}">
   <meta property="og:description" content="${desc}">

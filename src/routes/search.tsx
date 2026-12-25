@@ -25,6 +25,7 @@ search.get('/', async (c) => {
   return c.html(
     Layout({
       c,
+      noindex: true,
       title: q ? `Search: ${q}` : 'Search',
       description: 'Search hand-crafted press-on sets, shapes, and palettes.',
       children: html`
