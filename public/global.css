@@ -2432,6 +2432,10 @@ p { margin-bottom: 1em; }
 .sz-hand { margin: 0 0 8px; font-size: 14px; font-weight: 500; color: var(--ink); }
 .sz-right { margin-top: 14px; }
 @media (max-width: 560px) { .sz-grid { grid-template-columns: 1fr 1fr 1fr; } }
+/* The same fields in the account Settings "My nail sizes" card (src/routes/account.tsx renderSettings). */
+/* Two classes, so it beats the later `.acct-activity-head { margin: 0 0 16px }`. */
+.acct-activity-head.acct-sizes-head { margin-top: 32px; }
+.acct-sizes-card .btn { margin-top: 18px; }
 
 .co-nav {
   display: flex; justify-content: space-between; align-items: center;

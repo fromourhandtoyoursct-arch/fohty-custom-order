@@ -10,7 +10,8 @@ import { alertFirstName, sendStudioAlert } from '../lib/alerts';
 import { turnstileWidget, verifyTurnstile } from '../lib/turnstile';
 import { STUDIO_EMAIL } from '../lib/admin';
 import { ensureCustomOrdersTable } from '../lib/custom-orders';
-import { NAIL_SIZES, SIZE_FINGERS, readSizesForm, sizesLine } from '../lib/nail-sizes';
+import { readSizesForm, sizesLine } from '../lib/nail-sizes';
+import { sizeFields } from '../views/nail-sizes';
 import { requireAuth, requireAuthFrom } from '../middleware/auth';
 import { MAX_PHOTOS, MAX_PHOTO_BYTES, MAX_TOTAL_BYTES, PHOTO_ACCEPT, PHOTO_HINT, savePhotos } from '../lib/order-photos';
 import type { Env, HonoVars } from '../types';
@@ -148,13 +149,7 @@ customOrder.get('/', requireAuth, async (c) => {
                   <p class="co-hint" data-sz-all>24 nails, XS through XL, so you can find your fit.</p>
                   <div class="sz-box" data-sz-box hidden>
                     <p class="sz-t">Pick a size for each finger</p>
-                    <p class="sz-hand" data-sz-hand hidden>Left hand</p>
-                    ${sizeRow('left')}
-                    <div class="sz-right" data-sz-right hidden>
-                      <p class="sz-hand">Right hand</p>
-                      ${sizeRow('right')}
-                    </div>
-                    <label class="sz-diff"><input type="checkbox" name="sizes_differ" value="1" data-sz-differ> My left and right hands are different</label>
+                    ${sizeFields(null)}
                     <p class="sz-n">We save these in your account for next time.</p>
                   </div>
                 </div>
@@ -264,6 +259,7 @@ customOrder.get('/', requireAuth, async (c) => {
             </form>
 
             <script src="/js/custom-order.js" defer></script>
+            <script src="/js/nail-sizes.js" defer></script>
           </div>
         </section>`,
     })
@@ -418,16 +414,6 @@ customOrder.post('/submit', requireAuthFrom('/custom-order'), async (c) => {
 
   return c.redirect('/custom-order/thanks', 303);
 });
-
-/** One hand's five finger selects; public/js/custom-order.js shows the right hand's row. */
-function sizeRow(side: 'left' | 'right') {
-  return html`<div class="sz-grid">
-                      ${SIZE_FINGERS.map(([key, label]) => html`<label class="sz-f"><span>${label}</span><select name="size_${side}_${key}">
-                        <option value="">Select</option>
-                        ${NAIL_SIZES.map((s) => html`<option>${s}</option>`)}
-                      </select></label>`)}
-                    </div>`;
-}
 
 function errorMessage(code: string): string {
   switch (code) {

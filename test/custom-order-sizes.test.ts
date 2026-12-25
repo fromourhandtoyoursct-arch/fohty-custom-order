@@ -116,6 +116,8 @@ test('GET /custom-order has the size question in step 2 with "Send me all 24" ch
   }
   for (const label of ['Pick a size for each finger', 'Thumb', 'Pointer', 'Middle', 'Ring', 'Pinky', 'Left hand', 'Right hand',
     'My left and right hands are different', 'We save these in your account for next time.']) at(label);
+  // Catches: the page not loading the script that opens the size box (moved out of custom-order.js).
+  assert.match(page, /<script src="\/js\/nail-sizes\.js" defer><\/script>/);
 });
 
 // Catches: sizes not saved on the order or the account, a size outside XS to XL kept, the right hand

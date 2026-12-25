@@ -10,6 +10,8 @@ import { customOrderStatusLabel, orderStatus } from '../lib/admin';
 import { requireAuth } from '../middleware/auth';
 import { pauseSubscription, resumeSubscription, cancelSubscription, retrieveSubscription } from '../lib/subscriptions';
 import { TIER_DATA } from '../lib/style-quiz-orders';
+import { readSizes, readSizesForm } from '../lib/nail-sizes';
+import { sizeFields } from '../views/nail-sizes';
 import type { Env, HonoVars } from '../types';
 
 const account = new Hono<{ Bindings: Env; Variables: HonoVars }>();
@@ -507,10 +509,12 @@ account.get('/addresses', async (c) => {
 /** GET /account/settings (and legacy /profile alias) */
 async function renderSettings(c: AccountCtx) {
   const userId = c.get('user_id')!;
-  const user = await c.env.DB.prepare(`SELECT email, created_at FROM users WHERE id = ?`).bind(userId).first<{ email: string; created_at: number }>();
+  const user = await c.env.DB.prepare(`SELECT email, created_at, nail_sizes FROM users WHERE id = ?`).bind(userId)
+    .first<{ email: string; created_at: number; nail_sizes: string | null }>();
   if (!user) return c.redirect('/logout', 303);
   const token = csrfToken(c);
   const name = firstNameFrom(user.email);
+  const sizes = user.nail_sizes ? readSizes(JSON.parse(user.nail_sizes)) : null;
   return c.html(
     Layout({
       c,
@@ -532,14 +536,35 @@ async function renderSettings(c: AccountCtx) {
                 <input type="hidden" name="_csrf" value="${token}">
                 <button type="submit" class="btn btn-secondary btn-sm">Sign out</button>
               </form>
+              <h2 class="acct-activity-head acct-sizes-head" id="nail-sizes">My nail sizes</h2>
+              <form class="acct-profile-card acct-sizes-card" method="post" action="/account/settings">
+                <input type="hidden" name="_csrf" value="${token}">
+                <input type="hidden" name="nail_sizes" value="known">
+                <p class="sz-t">We use these for your custom and monthly sets.</p>
+                ${sizeFields(sizes)}
+                <button type="submit" class="btn btn-primary btn-sm">Save my sizes</button>
+              </form>
+              ${c.req.query('saved') === 'sizes' ? html`<p class="acct-profile-note" role="status">Your sizes are saved.</p>` : ''}
             </div>
           </div>
-        </section>`,
+        </section>
+        <script src="/js/nail-sizes.js" defer></script>`,
     })
   );
 }
 account.get('/settings', renderSettings);
 account.get('/profile', renderSettings);
+
+/** POST /account/settings: saves the "My nail sizes" card on the signed-in user's own row
+ *  (requireAuth; the csrf middleware refuses a post without the token). All fingers empty clears them. */
+account.post('/settings', async (c) => {
+  const form = await c.req.parseBody();
+  const sizes = readSizesForm((k) => String(form[k] ?? '').trim());
+  if (!sizes) return c.text('Missing nail_sizes field', 400);
+  await c.env.DB.prepare(`UPDATE users SET nail_sizes = ?, updated_at = unixepoch() WHERE id = ?`)
+    .bind(sizes === 'all24' ? null : JSON.stringify(sizes), c.get('user_id')!).run();
+  return c.redirect('/account/settings?saved=sizes#nail-sizes', 303);
+});
 
 /** GET /account/custom-orders — preserved (linked from briefs, not in main tabbar) */
 account.get('/custom-orders', async (c) => {

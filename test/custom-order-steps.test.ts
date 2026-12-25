@@ -8,6 +8,8 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
 const src = readFileSync(new URL('../public/js/custom-order.js', import.meta.url), 'utf8');
+// The size pills and checkbox live in their own script, which the page loads beside custom-order.js.
+const sizesSrc = readFileSync(new URL('../public/js/nail-sizes.js', import.meta.url), 'utf8');
 type Handler = (e: unknown) => unknown;
 
 function el(extra: object = {}) {
@@ -43,6 +45,7 @@ function load() {
     querySelectorAll: (sel: string) => (sel === '[data-co-pane]' ? panes : sel === '[data-sz-mode]' ? modes : []),
   };
   runInNewContext(src, { document });
+  runInNewContext(sizesSrc, { document });
   const shown = () => panes.filter((p) => !p.hidden).map((p) => p.dataset.coPane);
   const buttons = () => ({
     next: !parts['[data-co-next]'].hidden, submit: !parts['[data-co-submit]'].hidden,
