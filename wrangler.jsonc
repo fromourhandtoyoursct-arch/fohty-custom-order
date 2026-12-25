@@ -41,7 +41,7 @@
     "TURNSTILE_SITE_KEY": "0x4AAAAAAGpfvIb2LdCccRIC",
     // The Calendly booking page for the free consultation (src/lib/consultation.ts). Only an
     // https://calendly.com/ address counts; empty or any other address, /consultation is not found.
-    "CONSULTATION_URL": ""
+    "CONSULTATION_URL": "https://calendly.com/fromourhandtoyours-ct/free-consultation"
     // PUSHOVER_APP_TOKEN and PUSHOVER_USER_KEY (a group key or comma-separated user keys)
     // are Worker secrets for the studio's phone alerts (src/lib/alerts.ts); with either
     // unset no alert is sent. Set them in Workers and Pages > fothy > Settings > Variables and Secrets.

@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { memoryDb, signIn } from './helpers/memory-db.ts';
 import { memoryKv } from './helpers/memory-kv.ts';
 import { consultationUrl } from '../src/lib/consultation.ts';
+import { wranglerConfig } from './helpers/wrangler-config.ts';
 
 const { default: worker } = await import('../src/index.ts');
 
@@ -32,6 +33,11 @@ test('consultationUrl returns only an https://calendly.com/ address', () => {
   for (const bad of [undefined, '', 'http://calendly.com/example', 'https://calendly.com.evil.test/x', 'https://example.com/calendly.com/', ' https://calendly.com/x']) {
     assert.equal(consultationUrl({ CONSULTATION_URL: bad }), undefined, `CONSULTATION_URL=${JSON.stringify(bad)}`);
   }
+});
+
+// Bug (#36): an empty or mistyped shipped CONSULTATION_URL keeps /consultation hidden in production.
+test('wrangler.jsonc ships the live Calendly booking page as CONSULTATION_URL', () => {
+  assert.equal(consultationUrl(wranglerConfig().vars), 'https://calendly.com/fromourhandtoyours-ct/free-consultation');
 });
 
 // Bug: the page could drift from the owner's approved wording or the button lose its booking link.
