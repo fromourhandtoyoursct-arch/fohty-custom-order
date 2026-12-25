@@ -8,7 +8,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { build } from 'esbuild';
-import { memoryDb } from './helpers/memory-db.ts';
+import { addUser, memoryDb } from './helpers/memory-db.ts';
+import { signedIn } from './helpers/signed-in.ts';
 
 type App = { request: (path: string, init: RequestInit, env: object, ctx: object) => Promise<Response> };
 const apps: Record<string, App> = {};
@@ -65,6 +66,7 @@ before(async () => {
     assert.ok(file, `no bundle for ${name}`);
     apps[name] = (await import(`data:text/javascript;base64,${Buffer.from(file.text).toString('base64')}`)).default as App;
   }
+  apps['custom-order'] = signedIn(apps['custom-order']);
   console.warn = () => {};
   console.log = () => {};
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -102,6 +104,8 @@ async function call(app: string, path: string, init: RequestInit, secrets: objec
   alerts = [];
   mails = [];
   const { sql, db } = memoryDb();
+  // /custom-order is behind requireAuth: its signed-in account (signedIn's id 1) must exist.
+  if (app === 'custom-order') addUser(sql, 'ana@example.test');
   seed?.(sql);
   const kv = { get: async () => null, put: async () => undefined, delete: async () => undefined };
   const env = {

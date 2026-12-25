@@ -179,6 +179,7 @@ Background: #3d6b4f
 - "Press On Club" name (replaced with "Made For You, Monthly")
 
 ### Custom Order (/custom-order)
+- An account is required: a signed-out visitor is sent to sign in before the form starts, and the order is saved under the account. The email field is prefilled with the account's email and can be changed. The thanks page stays open to everyone.
 - Hero banner: deep sage background, "From Our Hand To Yours" + tagline in white
 - Three differentiator boxes (24 Nails, Reusable, Handcrafted)
 - "Design Your Custom Set" heading + subtext
@@ -192,6 +193,7 @@ Background: #3d6b4f
 - Validation: inline red borders on empty required fields, error message below, NO scrolling to top, Steps 2-4 are preferences only (not required)
 
 ### Style Quiz (/style-quiz)
+- An account is required: a signed-out visitor is sent to sign in before the quiz starts, and the order is saved under the account. The email field is prefilled with the account's email and can be changed. The thanks page stays open to everyone.
 - 6 questions: Shape, Length, Solid/Design (branches), Tone or Style, Placement (design only), Colors
 - Branching: Solid → Tone (bright/neutral) → Colors. Design → Style (simple/bold) → Placement (all/accent) → Colors
 - Profile result with style name, spec tags, color palette, direction for nail tech

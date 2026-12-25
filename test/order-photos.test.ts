@@ -11,6 +11,7 @@ import { STUDIO_EMAIL } from '../src/lib/admin.ts';
 import { MAX_PHOTO_BYTES, savePhotos } from '../src/lib/order-photos.ts';
 import { addUser, memoryDb } from './helpers/memory-db.ts';
 import { memoryBucket } from './helpers/memory-r2.ts';
+import { signedIn } from './helpers/signed-in.ts';
 
 type App = { request: (path: string, init: RequestInit, env: object, ctx: object) => Promise<Response> };
 let customOrder: App;
@@ -38,7 +39,7 @@ before(async () => {
     assert.ok(file, `no bundle for ${name}`);
     return (await import(`data:text/javascript;base64,${Buffer.from(file.text).toString('base64')}`)).default;
   };
-  customOrder = await load('custom-order');
+  customOrder = signedIn(await load('custom-order'));
   admin = await load('admin');
   console.warn = () => {};
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -119,6 +120,7 @@ test('savePhotos stores PNG, JPG and HEIC at ref/i and keeps every name of the f
 test('submit with ORDER_PHOTOS bound: images stored under the reference, email links the orders page', async () => {
   const { store, bucket } = memoryBucket();
   const { sql, db } = memoryDb();
+  addUser(sql, ORDER.email); // the signed-in account (id 1) the order is saved under
   const res = await call(customOrder, '/submit', submit({ ...ORDER, photo_names: 'stale.png' }, [png('one.png'), png('two.png')]), env(db, bucket));
   assert.equal(res.headers.get('location'), '/custom-order/thanks');
   const { id: ref, photoNames } = savedOrder(sql);
@@ -136,6 +138,7 @@ test('submit with ORDER_PHOTOS bound: images stored under the reference, email l
 // photo request added to the customer's approved thank-you email (#26).
 test('submit with ORDER_PHOTOS unbound: names only, studio asked to get the images', async () => {
   const { sql, db } = memoryDb();
+  addUser(sql, ORDER.email); // the signed-in account (id 1) the order is saved under
   const res = await call(customOrder, '/submit', submit({ ...ORDER, photo_names: 'one.png|two.png' }), env(db));
   assert.equal(res.headers.get('location'), '/custom-order/thanks');
   assert.deepEqual(savedOrder(sql).photoNames, ['one.png', 'two.png']);

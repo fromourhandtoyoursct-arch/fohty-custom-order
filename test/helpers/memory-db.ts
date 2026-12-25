@@ -1,6 +1,7 @@
 // The few D1 calls the custom order code makes, over node:sqlite with the real migrations.
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { sha256Base64Url } from '../../src/lib/crypto.ts';
 
 export function memoryDb() {
   const sql = new DatabaseSync(':memory:');
@@ -18,4 +19,13 @@ export function memoryDb() {
 
 export function addUser(sql: DatabaseSync, email: string): number {
   return Number(sql.prepare(`INSERT INTO users (email) VALUES (?)`).run(email).lastInsertRowid);
+}
+
+/** Signs a new account in the way createSession does: a sessions row keyed by the cookie token's hash. */
+export async function signIn(sql: DatabaseSync, email: string): Promise<{ userId: number; token: string }> {
+  const userId = addUser(sql, email);
+  const token = `session-${userId}`;
+  sql.prepare(`INSERT INTO sessions (id_hash, user_id, expires_at) VALUES (?, ?, ?)`)
+    .run(await sha256Base64Url(token), userId, Math.floor(Date.now() / 1000) + 3600);
+  return { userId, token };
 }

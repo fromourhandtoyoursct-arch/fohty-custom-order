@@ -236,6 +236,12 @@
       .then(function (r) { return r.json(); })
       .then(function (d) {
         if (d && d.url) { window.location.href = d.url; return; }
+        // requireAuth's 401 when the session ended: sign in on a new tab, so this page keeps every answer.
+        if (d && d.error === 'auth_required') {
+          showError('');
+          if (errEl) errEl.innerHTML = 'Please <a href="/login?return_to=%2Fstyle-quiz" target="_blank" rel="noopener">sign in</a> to send your order.';
+          return;
+        }
         showError((d && d.error) || 'We could not open the payment page. Nothing has been charged. Please try again.');
       })
       .catch(function () { showError('We could not reach the payment page. Nothing has been charged. Please try again.'); });

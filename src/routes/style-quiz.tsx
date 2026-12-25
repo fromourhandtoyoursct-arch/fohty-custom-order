@@ -4,6 +4,7 @@ import { Layout } from '../views/layout';
 import { csrfToken } from '../lib/csrf';
 import { consume } from '../lib/rate-limit';
 import { STUDIO_EMAIL } from '../lib/admin';
+import { requireAuth, requireAuthFrom } from '../middleware/auth';
 import { CheckoutError, createPaymentLink, shippingCentsFor } from '../lib/checkout';
 import { LUXE_WHEN, QUIZ_CART_PREFIX, TIER_DATA, tierFor, type QuizAnswers } from '../lib/style-quiz-orders';
 // catalog fetch removed — the redundant "inventory" pane was dropped from this page.
@@ -35,11 +36,14 @@ function errorMessage(code: string): string {
   }
 }
 
-styleQuiz.get('/', async (c) => {
+// A quiz subscription needs an account (#32): requireAuth sends a signed-out visitor to
+// /login?return_to=/style-quiz before the quiz starts.
+styleQuiz.get('/', requireAuth, async (c) => {
   // The tier is set by the answers (tierFor), never by ?plan=. Classic prices are
   // shown until the profile step, where the page script sets the tier.
   const tier = TIER_DATA.classic;
   const error = c.req.query('error');
+  const email = c.get('user_email')!; // set with user_id: requireAuth guards this route
 
   return c.html(
     Layout({
@@ -225,7 +229,7 @@ styleQuiz.get('/', async (c) => {
                   <div class="sq-co-section">
                     <div class="sq-co-label">Contact Information</div>
                     <div class="sq-co-row sq-co-2">
-                      <div class="sq-fld"><label>Email <span class="sq-req">*</span></label><input type="email" name="email" required maxlength="200" placeholder="you@example.com"></div>
+                      <div class="sq-fld"><label>Email <span class="sq-req">*</span></label><input type="email" name="email" required maxlength="200" placeholder="you@example.com" value="${email}"></div>
                       <div class="sq-fld"><label>Phone</label><input type="tel" name="phone" maxlength="40" placeholder="Optional"></div>
                     </div>
                   </div>
@@ -306,7 +310,7 @@ styleQuiz.get('/thanks', (c) => {
  * The page script posts with Accept: application/json and gets {url} or {error}, so an
  * error shows inline with the answers kept; a plain form post gets redirects.
  */
-styleQuiz.post('/submit', async (c) => {
+styleQuiz.post('/submit', requireAuthFrom('/style-quiz'), async (c) => {
   const wantsJson = (c.req.header('accept') ?? '').includes('application/json');
   const fail = (code: string, status: 400 | 429 | 502, message = errorMessage(code)) =>
     wantsJson ? c.json({ error: message }, status) : c.redirect(`/style-quiz?error=${code}`, 303);
@@ -339,11 +343,8 @@ styleQuiz.post('/submit', async (c) => {
   const state = get('state').toUpperCase();
   const zip = get('zip');
 
-  const userId = c.get('user_id');
-  if (!email && userId) {
-    const user = await c.env.DB.prepare(`SELECT email FROM users WHERE id = ?`).bind(userId).first<{ email: string }>().catch(() => null);
-    if (user?.email) email = user.email;
-  }
+  const userId = c.get('user_id')!; // set: requireAuth guards this route
+  if (!email) email = c.get('user_email')!.toLowerCase();
   if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
     return fail('invalid_email', 400);
   }
@@ -364,7 +365,7 @@ styleQuiz.post('/submit', async (c) => {
   try {
     await c.env.DB.prepare(
       `INSERT INTO style_quiz_orders (id, user_id, email, tier, commitment, shipping, amount_cents, answers_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    ).bind(id, userId ?? null, email, tier, Number(commitment), shippingMethod, planCents + shippingCentsFor(shippingMethod), JSON.stringify(answers)).run();
+    ).bind(id, userId, email, tier, Number(commitment), shippingMethod, planCents + shippingCentsFor(shippingMethod), JSON.stringify(answers)).run();
   } catch (err) {
     console.warn('style-quiz.save.failed', err instanceof Error ? err.message : String(err));
     return fail('payment', 502);

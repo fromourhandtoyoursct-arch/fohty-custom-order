@@ -8,6 +8,8 @@ export type HonoVars = {
   csp_nonce: string;
   cart_id: string;
   user_id?: number;
+  /** The signed-in account's email, set with user_id from the session's users row. */
+  user_email?: string;
   square_customer_id?: string;
 };
 

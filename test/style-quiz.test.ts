@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { runInNewContext } from 'node:vm';
 import { readFileSync } from 'node:fs';
-import { memoryDb } from './helpers/memory-db.ts';
+import { addUser, memoryDb } from './helpers/memory-db.ts';
+import { signedIn } from './helpers/signed-in.ts';
 
 type App = { request: (path: string, init: RequestInit, env: object, ctx: object) => Promise<Response> };
 let quiz: App;
@@ -33,7 +34,8 @@ before(async () => {
     entryPoints: ['src/routes/style-quiz.tsx'],
     bundle: true, format: 'esm', platform: 'node', write: false, outdir: 'out', logLevel: 'silent',
   });
-  quiz = (await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`)).default as App;
+  // Signed in: the quiz is behind requireAuth (sign-in itself: test/account-required.test.ts).
+  quiz = signedIn((await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`)).default as App);
   console.warn = () => {};
   console.log = () => {};
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -62,6 +64,7 @@ async function call(path: string, init: RequestInit = {}) {
   mails = [];
   rowsAtLink = [];
   const { sql, db } = memoryDb();
+  addUser(sql, 'ana@example.test'); // the signed-in account (signedIn's id 1)
   sqlNow = sql;
   const kv = { get: async () => null, put: async () => undefined, delete: async () => undefined };
   const env = {
@@ -254,6 +257,24 @@ test('script: Place Order shows a refused link inline and keeps the page; a link
   await form.listeners.submit({ preventDefault() {} });
   assert.equal(window.location.href, 'https://square.link/u/PL1');
   assert.equal(el('[data-sq-error]').hidden, true);
+});
+
+// Catches (#32): requireAuth's 401 {error:'auth_required'} shown as the raw code, with no
+// way to sign in, or the quiz left (answers lost) when the session ended mid-quiz.
+test('script: a 401 auth_required shows the sign-in line with a /login link and keeps the page', async () => {
+  const page = await (await call('/')).text();
+  const window = { scrollTo() {}, location: { href: '' } };
+  const el = runQuiz(page, [...BASE, ['type', 'solid'], ['tone', 'neutral']], {
+    window,
+    FormData: class { constructor(_form: unknown) {} },
+    fetch: async () => ({ status: 401, json: async () => ({ error: 'auth_required' }) }),
+  });
+  await el('[data-sq-form]').listeners.submit({ preventDefault() {} });
+  const err = el('[data-sq-error]');
+  assert.equal(err.innerHTML, 'Please <a href="/login?return_to=%2Fstyle-quiz" target="_blank" rel="noopener">sign in</a> to send your order.');
+  assert.equal(err.hidden, false);
+  assert.equal(window.location.href, '', 'the quiz page was left');
+  assert.equal(el('[data-sq-submit]').disabled, false, 'Place Order stays disabled after sign-in');
 });
 
 // Catches: ?error= ignored, so a bad email or the rate limit sends the customer back with no word.

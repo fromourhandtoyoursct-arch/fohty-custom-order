@@ -9,6 +9,7 @@ import { alertFirstName, sendStudioAlert } from '../lib/alerts';
 import { turnstileWidget, verifyTurnstile } from '../lib/turnstile';
 import { STUDIO_EMAIL } from '../lib/admin';
 import { ensureCustomOrdersTable } from '../lib/custom-orders';
+import { requireAuth, requireAuthFrom } from '../middleware/auth';
 import { MAX_PHOTOS, MAX_PHOTO_BYTES, MAX_TOTAL_BYTES, PHOTO_ACCEPT, PHOTO_HINT, savePhotos } from '../lib/order-photos';
 import type { Env, HonoVars } from '../types';
 
@@ -25,8 +26,11 @@ const TURNAROUND_LINE = 'Custom orders have different turnaround times based on 
 const NOT_CONFIRMED_LINE = 'Your order is not confirmed yet.';
 const CONFIRMATION_LINE = 'You will get a confirmation email from us within 1 to 2 business days with your price and ship date.';
 
-customOrder.get('/', (c) => {
+// A custom order needs an account (#32): requireAuth sends a signed-out visitor to
+// /login?return_to=/custom-order before the form starts, so nothing typed is lost.
+customOrder.get('/', requireAuth, async (c) => {
   const error = c.req.query('error');
+  const email = c.get('user_email')!; // set with user_id: requireAuth guards this route
   return c.html(
     Layout({
       c,
@@ -96,7 +100,7 @@ customOrder.get('/', (c) => {
                 <div class="co-row">
                   <div class="co-fld">
                     <label for="co-email">Email <span class="co-req">*</span></label>
-                    <input id="co-email" name="email" type="email" required maxlength="200" placeholder="you@example.com" data-co-required>
+                    <input id="co-email" name="email" type="email" required maxlength="200" placeholder="you@example.com" value="${email}" data-co-required>
                   </div>
                 </div>
                 <div class="co-row">
@@ -280,7 +284,7 @@ customOrder.get('/thanks', (c) =>
   )
 );
 
-customOrder.post('/submit', async (c) => {
+customOrder.post('/submit', requireAuthFrom('/custom-order'), async (c) => {
   // Rate limit by IP: 5 submissions per hour.
   const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'unknown';
   const rl = await consume(c.env, { name: 'custom-order-ip', limit: 5, periodSec: 3600 }, ip).catch(() => null);
@@ -338,19 +342,13 @@ customOrder.post('/submit', async (c) => {
   const uploaded = bucket ? await savePhotos(bucket, ref, (await c.req.formData()).getAll('photos')) : [];
   const photoNames = uploaded.length > 0 ? uploaded : namedPhotos;
 
-  // Persist the brief so it shows up in /account.
+  // Persist the brief so it shows up in /account, under the signed-in account (requireAuth).
   try {
     await ensureCustomOrdersTable(c.env.DB);
-    const userId = c.get('user_id') ?? null;
-    let linkedUserId: number | null = userId ?? null;
-    if (!linkedUserId) {
-      const u = await c.env.DB.prepare(`SELECT id FROM users WHERE email = ? LIMIT 1`).bind(email.toLowerCase()).first<{ id: number }>().catch(() => null);
-      if (u) linkedUserId = u.id;
-    }
     const brief = { firstName, lastName, email, phone, shape, length, quantity, deadline, styles, finishes, uniformity, fingers, dreamDesign, photoNames };
     await c.env.DB.prepare(
       `INSERT INTO custom_orders (id, user_id, email, brief_json) VALUES (?, ?, ?, ?)`
-    ).bind(ref, linkedUserId, email.toLowerCase(), JSON.stringify(brief)).run();
+    ).bind(ref, c.get('user_id')!, email.toLowerCase(), JSON.stringify(brief)).run();
   } catch (err) {
     console.warn('custom-order.persist.failed', err instanceof Error ? err.message : String(err));
   }

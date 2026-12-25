@@ -10,6 +10,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { memoryDb } from './helpers/memory-db.ts';
+import { signedIn } from './helpers/signed-in.ts';
 
 type App = { request: (path: string, init: RequestInit, env: object, ctx: object) => Promise<Response> };
 let customOrder: App;
@@ -50,7 +51,7 @@ before(async () => {
     assert.ok(file, `no bundle for ${name}`);
     return await import(`data:text/javascript;base64,${Buffer.from(file.text).toString('base64')}`);
   };
-  customOrder = (await load('custom-order')).default as App;
+  customOrder = signedIn((await load('custom-order')).default as App);
   const subsModule = await load('subscriptions');
   subs = subsModule.default as App;
   subsInvalidEmail = subsModule.INVALID_EMAIL;
