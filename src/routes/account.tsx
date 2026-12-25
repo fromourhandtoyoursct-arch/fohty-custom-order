@@ -9,11 +9,25 @@ import { ensureCustomOrdersTable } from '../lib/custom-orders';
 import { customOrderStatusLabel, orderStatus } from '../lib/admin';
 import { requireAuth } from '../middleware/auth';
 import { pauseSubscription, resumeSubscription, cancelSubscription, retrieveSubscription } from '../lib/subscriptions';
+import { TIER_DATA } from '../lib/style-quiz-orders';
 import type { Env, HonoVars } from '../types';
 
 const account = new Hono<{ Bindings: Env; Variables: HonoVars }>();
 
 account.use('*', requireAuth);
+
+interface PaidQuizOrder { id: string; tier: string; commitment: number; created_at: number }
+
+/** This customer's paid style quiz (Nail Tech's Pick) orders, newest first: their own rows,
+ *  and a row saved with no user_id under the account's email. Paid once up front. */
+async function paidQuizOrders(db: D1Database, userId: number, email: string): Promise<PaidQuizOrder[]> {
+  const rows = await db.prepare(
+    `SELECT id, tier, commitment, created_at FROM style_quiz_orders
+       WHERE status = 'paid' AND (user_id = ? OR (user_id IS NULL AND email = ?))
+       ORDER BY created_at DESC`
+  ).bind(userId, email.toLowerCase()).all<PaidQuizOrder>();
+  return rows.results ?? [];
+}
 
 interface SquareOrderSearchResp {
   orders?: SquareOrder[];
@@ -164,7 +178,9 @@ account.get('/', async (c) => {
     `SELECT status FROM subscriptions WHERE user_id = ?`
   ).bind(userId).all<{ status: string }>();
   const subsRows = subs.results ?? [];
-  const activeSubsCount = subsRows.filter((r) => r.status === 'ACTIVE').length;
+  // A paid quiz plan counts as active: it was paid up front for its months.
+  const quizCount = (await paidQuizOrders(c.env.DB, userId, user.email)).length;
+  const activeSubsCount = subsRows.filter((r) => r.status === 'ACTIVE').length + quizCount;
   const pausedSubsCount = subsRows.filter((r) => r.status === 'PAUSED').length;
 
   const name = firstNameFrom(user.email);
@@ -336,6 +352,7 @@ account.get('/subscriptions', async (c) => {
     charged_through_date: string | null;
   }>();
   const items = rows.results ?? [];
+  const quizItems = await paidQuizOrders(c.env.DB, userId, user.email);
   const token = csrfToken(c);
   const name = firstNameFrom(user.email);
   return c.html(
@@ -349,7 +366,7 @@ account.get('/subscriptions', async (c) => {
             ${acctNav('subs')}
             <div class="acct-tab-panel">
               <h2 class="acct-activity-head">Your subscriptions</h2>
-              ${items.length === 0
+              ${items.length === 0 && quizItems.length === 0
                 ? html`<div class="acct-activity-empty">
                     <p>You don't have any active subscriptions.</p>
                     <a class="btn btn-primary btn-sm" href="/subscriptions">Browse plans</a>
@@ -385,6 +402,16 @@ account.get('/subscriptions', async (c) => {
                                   <button type="submit" class="btn btn-secondary btn-sm">Cancel</button>
                                 </form>`
                               : ''}
+                        </div>
+                      </li>`
+                    )}
+                    ${quizItems.map(
+                      // Paid once up front: no Pause, Resume or Cancel, and no next charge.
+                      (q) => html`<li class="acct-sub">
+                        <div class="acct-sub-meta">
+                          <div class="acct-sub-status">Paid</div>
+                          <div class="acct-sub-id">Nail Tech's Pick: ${TIER_DATA[q.tier === 'luxe' ? 'luxe' : 'classic'].name}, ${q.commitment} months</div>
+                          <div class="acct-sub-dates">Ordered ${new Date(q.created_at * 1000).toISOString().slice(0, 10)}</div>
                         </div>
                       </li>`
                     )}
