@@ -123,6 +123,32 @@ test('sign-in confirm page has no em dash', async () => {
   assert.ok(!page.includes('—'), `GET /auth/magic/${token} has an em dash`);
 });
 
+const ORDER_LINE = 'With an account you can see your order and its status.';
+async function loginPage(query: string): Promise<string> {
+  const res = await app.request(`/login${query}`, { headers: { Accept: 'text/html' } }, ENV, CTX);
+  assert.equal(res.status, 200, `GET /login${query}`);
+  return res.text();
+}
+
+// Catches (#32 D6): /login saying only "Sign in", so a first-time customer does not see it also creates the account.
+test('GET /login: heading and line say the link also creates an account, no em dash', async () => {
+  const page = await loginPage('');
+  assert.match(page, /<h1>Sign in or create an account<\/h1>/, 'GET /login heading');
+  assert.ok(page.includes(`<p>We'll email you a link. No password needed. New here? The same link creates your account.</p>`), 'GET /login line');
+  assert.ok(!page.includes(ORDER_LINE), 'GET /login with no return_to shows the order line');
+  assert.ok(!page.includes('—'), 'GET /login has an em dash');
+});
+
+// Catches (#32 D6): the order line missing on the two order pages' sign-in, or shown for other or unsafe return_to values.
+test('GET /login: the order line shows only for a safe return_to on /custom-order or /style-quiz', async () => {
+  for (const to of ['/custom-order', '/style-quiz']) {
+    assert.ok((await loginPage(`?return_to=${encodeURIComponent(to)}`)).includes(`<p>${ORDER_LINE}</p>`), `GET /login?return_to=${to} lacks the order line`);
+  }
+  for (const to of ['/account', '/checkout', '//evil.test/custom-order', 'custom-order']) {
+    assert.ok(!(await loginPage(`?return_to=${encodeURIComponent(to)}`)).includes(ORDER_LINE), `GET /login?return_to=${to} shows the order line`);
+  }
+});
+
 // Catches: the note under the primary address on /account/addresses getting its em dash back.
 test('addresses page with a primary address has no em dash', async () => {
   const { sql, db } = memoryDb();

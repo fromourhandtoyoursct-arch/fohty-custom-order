@@ -35,6 +35,9 @@ auth.get('/login', (c) => {
   const token = csrfToken(c);
   const returnTo = c.req.query('return_to') ?? '';
   const sent = c.req.query('sent') === '1';
+  // Custom orders and quiz subscriptions need an account, so say what it gives them.
+  const safeReturn = safeReturnTo(returnTo) ?? '';
+  const forOrder = safeReturn.startsWith('/custom-order') || safeReturn.startsWith('/style-quiz');
   return c.html(
     Layout({
       c,
@@ -43,8 +46,9 @@ auth.get('/login', (c) => {
         <section class="section">
           <div class="container narrow-col">
             <header class="page-header">
-              <h1>Sign in</h1>
-              <p>We'll email you a link to sign in. No password needed.</p>
+              <h1>Sign in or create an account</h1>
+              <p>We'll email you a link. No password needed. New here? The same link creates your account.</p>
+              ${forOrder ? html`<p>With an account you can see your order and its status.</p>` : ''}
             </header>
             ${sent
               ? html`<div class="auth-confirm">
