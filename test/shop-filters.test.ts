@@ -123,6 +123,19 @@ test('the MSC category page is not found and the sitemap does not link it; other
   assert.doesNotMatch(xml, /\/catalog\/MSC</, 'GET /sitemap.xml');
 });
 
+// Catches (#42): the in-person note missing from /catalog, placed before the grid, dropped when
+// a filter finds no sets, or shown on a category page, where Market Street must stay unnamed.
+test('/catalog ends with the Market Street Creatives note, also with no sets; a category page has none', async () => {
+  const note = '<div class="shop-visit">\\s*<h2>Shop with us in person</h2>\\s*<p>Find our press-on nails at '
+    + '<a href="https://marketstreetcreatives\\.ricoconsign\\.com/" target="_blank" rel="noopener">Market Street Creatives</a>, '
+    + '100 Lawton Street, Torrington, Connecticut\\.</p>\\s*</div>';
+  const all = await page(catalog, '/');
+  assert.match(all, new RegExp(`<span>More being made by hand soon\\.</span>\\s*</div>\\s*</div>\\s*${note}`), 'GET /catalog');
+  const none = await page(catalog, '/?length=Short');
+  assert.match(none, new RegExp(`Clear filters</a>\\s*</div>\\s*${note}`), 'GET /catalog?length=Short');
+  assert.doesNotMatch(await page(catalog, '/SUMMER'), /Market Street/i, 'GET /catalog/SUMMER');
+});
+
 // Bug (#39 D3): the sitemap listed /gift-cards, which redirects, and left out /about; the exact
 // list also catches a fix that drops an existing entry or a set's /product/<id> address.
 test('the sitemap lists /about and every set, and no /gift-cards, and keeps its other entries', async () => {

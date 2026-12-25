@@ -253,7 +253,7 @@ test('homepage has the four choices in order, no sets, and reads no catalog', as
   assert.deepEqual(choices(body), [...THREE,
     ['home-choice', BOOKING, ' target="_blank" rel="noopener"', 'Get a free consultation', '15 minutes by video']]);
   assert.ok(body.indexOf('<div class="home-choices">') < body.indexOf('<section class="ig-section"'), 'Instagram after the choices');
-  assert.doesNotMatch(body, /product-card|See all sets|More being made by hand soon\.|Our shop is being prepared|—/);
+  assert.doesNotMatch(body, /product-card|See all sets|More being made by hand soon\.|Our shop is being prepared|Market Street|—/);
   assert.deepEqual(reads.filter((k) => k.startsWith('catalog:')), [], 'GET / read the catalog');
 });
 

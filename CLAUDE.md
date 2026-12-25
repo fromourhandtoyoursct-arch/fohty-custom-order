@@ -143,6 +143,7 @@ Background: #3d6b4f
 - Inactive pill: transparent, sage border and text
 - Filters must be functional (filter by Square product tags/categories)
 - Product grid with end-of-grid placeholder card
+- Note at the bottom, after the grid, with any filter (also when no sets match): heading "Shop with us in person", text "Find our press-on nails at Market Street Creatives, 100 Lawton Street, Torrington, Connecticut." with "Market Street Creatives" linking to https://marketstreetcreatives.ricoconsign.com/ in a new tab (rel noopener). Only on /catalog, not on category pages or /search
 - NO old category pill bar (Almond, Coffin, Bridal, Holiday, Everyday) — this was removed permanently
 
 ### Product Detail (/product/[id])
@@ -295,7 +296,7 @@ These items were intentionally removed or excluded. Do not add them back:
 - Personal names (Marina, Liz) anywhere on site
 - "painted" or "painting" language
 - "our hands" (plural) — always "our hand" (singular)
-- Market Street Creatives reference on the website
+- Market Street Creatives reference on the website, except the approved note at the bottom of the Shop page
 - Em dashes
 - Hero placeholder image boxes on homepage (peach lace, linen, iris)
 - TikTok icon (only Instagram + Facebook)

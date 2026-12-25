@@ -94,6 +94,10 @@ catalog.get('/', async (c) => {
                     <span>More being made by hand soon.</span>
                   </div>
                 </div>`}
+            <div class="shop-visit">
+              <h2>Shop with us in person</h2>
+              <p>Find our press-on nails at <a href="https://marketstreetcreatives.ricoconsign.com/" target="_blank" rel="noopener">Market Street Creatives</a>, 100 Lawton Street, Torrington, Connecticut.</p>
+            </div>
           </div>
         </section>`,
     })

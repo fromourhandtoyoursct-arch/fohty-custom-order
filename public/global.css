@@ -684,6 +684,17 @@ p { margin-bottom: 1em; }
   font-size: 16px; color: var(--sage);
   max-width: 18ch; line-height: 1.4;
 }
+/* Shop page only: the approved in-person note after the grid (issue #42). */
+.shop-visit {
+  margin-top: 56px; padding: 32px 24px;
+  border-top: 1px solid var(--border); text-align: center;
+}
+.shop-visit h2 {
+  font-family: var(--font-display); font-weight: 500;
+  font-size: 26px; color: var(--ink); margin: 0 0 10px;
+}
+.shop-visit p { margin: 0; font-size: 16px; line-height: 1.6; color: var(--ink-2); }
+.shop-visit a { color: var(--sage-dark); text-decoration: underline; }
 
 /* --- PDP --- */
 .pdp-breadcrumb {
