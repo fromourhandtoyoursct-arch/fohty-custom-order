@@ -56,7 +56,8 @@ test('locked: /health and the webhook routes answer as when open', async () => {
   assert.equal((await fetch('/webhooks/square')).status, 404);
 });
 
-// Catches a lock that stops the cron jobs (abandoned-cart, unpaid-gift and unpaid custom order sweeps here).
+// Catches a lock that stops the cron jobs (abandoned-cart, unpaid-gift and unpaid custom order sweeps here,
+// and the Instagram sync, which with no INSTAGRAM_TOKEN here runs no query).
 test('locked: the hourly cron still runs its sweeps', async () => {
   const sql: string[] = [];
   const db = { prepare: (q: string) => { sql.push(q); return { bind: () => ({ all: async () => ({ results: [] }) }) }; } };
@@ -71,7 +72,7 @@ test('locked: the hourly cron still runs its sweeps', async () => {
   } finally {
     console.log = log;
   }
-  assert.equal(jobs.length, 3);
+  assert.equal(jobs.length, 4);
   assert.ok(sql.some((q) => q.includes('FROM carts')), 'the abandoned-cart query did not run');
   assert.ok(sql.some((q) => q.includes('FROM gift_purchases')), 'the unpaid-gift query did not run');
   assert.ok(sql.some((q) => q.includes('FROM custom_orders')), 'the unpaid custom order query did not run');

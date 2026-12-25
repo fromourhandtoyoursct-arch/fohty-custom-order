@@ -42,6 +42,8 @@
     // PUSHOVER_APP_TOKEN and PUSHOVER_USER_KEY (a group key or comma-separated user keys)
     // are Worker secrets for the studio's phone alerts (src/lib/alerts.ts); with either
     // unset no alert is sent. Set them in Workers and Pages > fothy > Settings > Variables and Secrets.
+    // INSTAGRAM_TOKEN is a Worker secret, a long-lived Instagram token for the hourly post sync
+    // (src/lib/instagram.ts); unset, the sync does nothing.
   },
   "triggers": {
     // 13:00 UTC is 8am EST / 9am EDT: the same Eastern date all year, for dated gift emails.

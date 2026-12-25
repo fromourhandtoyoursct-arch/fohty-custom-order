@@ -9,6 +9,7 @@ import { sweepAbandonedCarts, sweepUnpaidGifts } from './lib/abandoned-cart';
 import { refreshCatalog } from './lib/catalog';
 import { sweepCustomOrders } from './lib/custom-orders';
 import { sendDueGifts } from './lib/gift-delivery';
+import { syncInstagram } from './lib/instagram';
 import home from './routes/home';
 import about from './routes/about';
 import customOrder from './routes/custom-order';
@@ -105,6 +106,8 @@ export default {
       ctx.waitUntil(sweepAbandonedCarts(env).then((res) => console.log('cron.abandoned-cart', res)).catch((err) => console.error('cron.abandoned-cart.failed', err instanceof Error ? err.message : String(err))));
       ctx.waitUntil(sweepUnpaidGifts(env, new Date(event.scheduledTime)).then((res) => console.log('cron.gift-reminder', res)).catch((err) => console.error('cron.gift-reminder.failed', err instanceof Error ? err.message : String(err))));
       ctx.waitUntil(sweepCustomOrders(env, new Date(event.scheduledTime)).then((res) => console.log('cron.custom-order', res)).catch((err) => console.error('cron.custom-order.failed', err instanceof Error ? err.message : String(err))));
+      // syncInstagram catches and logs its own failures without the token; it never throws.
+      ctx.waitUntil(syncInstagram(env, new Date(event.scheduledTime)).then((res) => console.log('cron.instagram', res)));
     } else if (event.cron === '*/15 * * * *') {
       ctx.waitUntil(refreshCatalog(env).then(() => console.log('cron.catalog.refresh.ok')).catch((err) => console.warn('cron.catalog.refresh.failed', err instanceof Error ? err.message : String(err))));
     }

@@ -51,6 +51,8 @@ export interface Env {
   PUSHOVER_APP_TOKEN?: string;
   /** Pushover group key, or comma-separated user keys, the studio alerts go to. */
   PUSHOVER_USER_KEY?: string;
+  /** Long-lived Instagram token (Instagram API with Instagram Login); unset, the Instagram sync does nothing. */
+  INSTAGRAM_TOKEN?: string;
 }
 
 /** Square Catalog ITEM (subset we care about). */
