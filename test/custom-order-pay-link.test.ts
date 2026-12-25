@@ -1,7 +1,8 @@
-// The studio's "Make pay link" button on /admin/orders (src/routes/admin.tsx, src/lib/custom-orders.ts):
-// before it, nothing made a Square order with fothy_kind custom_order, so a paid custom order reached
-// the bare `else return` in src/lib/buyer-emails.ts and its buyer got no thank-you. Runs through the
-// whole Worker (session, CSRF, webhook signature) over the in-memory D1, with Square and Resend stubbed.
+// The older "Make pay link" button on /admin/orders is gone (#34): Confirm (src/routes/admin.tsx,
+// src/lib/custom-orders.ts) is the one way to make a custom order's link. A link the old button made
+// (a Square order with fothy_kind custom_order and no Confirm) must still bring its thank-you
+// (src/lib/buyer-emails.ts). Runs through the whole Worker (session, CSRF, webhook signature) over
+// the in-memory D1, with Square and Resend stubbed.
 // Imports the loader hooks first, so it also runs alone with `node --test`.
 import '../scripts/ts-hooks.mjs';
 import { test, before, after, beforeEach } from 'node:test';
@@ -80,7 +81,7 @@ async function signIn(email: string): Promise<string> {
   return token;
 }
 
-/** The pay-link form as the order card submits it, with the CSRF cookie and field. */
+/** The removed pay-link form's POST, with the CSRF cookie and field it sent. */
 async function makePayLink(session: string, amount: string) {
   const res = await worker.fetch(new Request(`${ORIGIN}/admin/orders/FOTHY-CO-ABC/pay-link`, {
     method: 'POST',
@@ -91,9 +92,9 @@ async function makePayLink(session: string, amount: string) {
 }
 
 /** A signed payment.updated COMPLETED for the order, shaped as Square sends it. */
-async function paymentCompleted(orderId: string) {
+async function paymentCompleted(orderId: string, eventId = `ev-${orderId}`) {
   const body = JSON.stringify({
-    merchant_id: 'M1', type: 'payment.updated', event_id: `ev-${orderId}`, created_at: '2026-12-25T17:02:11.000Z',
+    merchant_id: 'M1', type: 'payment.updated', event_id: eventId, created_at: '2026-12-25T17:02:11.000Z',
     data: { type: 'payment', id: `PAY-${orderId}`, object: { payment: {
       id: `PAY-${orderId}`, order_id: orderId, status: 'COMPLETED', source_type: 'CARD', location_id: 'L1',
       amount_money: { amount: 6500, currency: 'USD' }, total_money: { amount: 6500, currency: 'USD' },
@@ -106,43 +107,42 @@ async function paymentCompleted(orderId: string) {
   }), env as never, ctx);
 }
 
-// Catches the finding of #0: a paid custom order (no checkout_attempts row) getting no thank-you
-// because no Square order carried fothy_kind custom_order. The order paid is the one Square builds
-// from the link body the button sent, so dropping the metadata fails this test.
-test('a custom order paid through the studio pay link gets the custom thank-you', async () => {
-  const studio = await signIn(STUDIO_EMAIL);
-  const made = await makePayLink(studio, '65.00');
-  assert.equal(made.status, 200, made.body);
-  assert.ok(made.body.includes(LINK_URL), 'the page shows the link to send');
-  assert.equal(linkBodies.length, 1);
-  const sent = linkBodies[0].order;
-  assert.deepEqual(sent.metadata, { fothy_kind: 'custom_order', fothy_custom_order_id: 'FOTHY-CO-ABC' });
-  assert.deepEqual(sent.line_items, [{ name: 'Custom set', quantity: '1', base_price_money: { amount: 6500, currency: 'USD' } }]);
-  orders['SQ-CUSTOM-1'] = { id: 'SQ-CUSTOM-1', state: 'COMPLETED', total_money: { amount: 6500, currency: 'USD' }, ...sent };
+// The Square order is the one the removed button built (createCustomOrderPayLink's metadata, no
+// Confirm). Catches the webhook dropping that unconfirmed custom order (no thank-you, the finding
+// of #0), or a second payment event sending a second thank-you.
+test('a paid link made the old way gets the custom thank-you once', async () => {
+  orders['SQ-CUSTOM-1'] = {
+    id: 'SQ-CUSTOM-1', state: 'COMPLETED', total_money: { amount: 6500, currency: 'USD' },
+    metadata: { fothy_kind: 'custom_order', fothy_custom_order_id: 'FOTHY-CO-ABC' },
+    line_items: [{ name: 'Custom set', quantity: '1', base_price_money: { amount: 6500, currency: 'USD' } }],
+  };
 
-  const res = await paymentCompleted('SQ-CUSTOM-1');
-  assert.equal(res.status, 200);
+  assert.equal((await paymentCompleted('SQ-CUSTOM-1')).status, 200);
+  assert.equal((await paymentCompleted('SQ-CUSTOM-1', 'ev-repeat')).status, 200);
   const thanks = mails.filter((m) => m.to[0] === BUYER && m.subject === 'Thank you for your purchase');
   assert.equal(thanks.length, 1, JSON.stringify(mails.map((m) => [m.to, m.subject])));
   assert.ok(thanks[0].text?.includes('Your custom set ships within 3 to 5 business days'), thanks[0].text);
 });
 
-// Catches: the button usable by anyone signed in (a customer making links on the studio's account),
-// or a page that hints the route exists.
-test('a signed-in customer gets the plain 404 and no Square link is made', async () => {
-  const customer = await signIn('customer@example.test');
-  const made = await makePayLink(customer, '65.00');
-  assert.equal(made.status, 404);
-  assert.equal(linkBodies.length, 0);
+// Catches (#34) the old button left on the order card beside Confirm: two price fields, one of
+// which makes a link and emails nobody.
+test('/admin/orders shows no Make pay link button and one price field for a confirmable order', async () => {
+  const studio = await signIn(STUDIO_EMAIL);
+  const res = await worker.fetch(new Request(`${ORIGIN}/admin/orders`, {
+    headers: { cookie: `__Host-session=${studio}` },
+  }), env as never, ctx);
+  const page = await res.text();
+  assert.equal(res.status, 200, page);
+  assert.ok(page.includes('/admin/orders/FOTHY-CO-ABC/confirm'), 'the order still has its Confirm form');
+  assert.ok(!page.includes('Make pay link'), 'no Make pay link button');
+  assert.ok(!page.includes('/pay-link'), 'no form posts to the old route');
+  assert.equal(page.match(/Price in dollars/g)?.length, 1);
 });
 
-// Catches: a mistyped price (letters, cents with one digit, zero) sent to Square as a wrong amount.
-test('a price that is not dollars, or is zero, makes no link and says so', async () => {
+// Catches (#34) the old route left in place: the studio could still make an unannounced Square link.
+test('POST /admin/orders/<id>/pay-link is the plain 404 for the studio and makes no Square link', async () => {
   const studio = await signIn(STUDIO_EMAIL);
-  for (const amount of ['65.5', 'abc', '0', '']) {
-    const made = await makePayLink(studio, amount);
-    assert.equal(made.status, 400, `amount ${JSON.stringify(amount)}`);
-    assert.match(made.body, /No link was made/);
-  }
+  const made = await makePayLink(studio, '65.00');
+  assert.equal(made.status, 404);
   assert.equal(linkBodies.length, 0);
 });

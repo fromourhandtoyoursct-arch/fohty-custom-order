@@ -13,7 +13,7 @@ import { csrfToken } from '../lib/csrf';
 import { formatEastern } from '../lib/version';
 import { formatMoneyCents } from '../lib/money';
 import { unpaidGiftPurchases, type UnpaidGift } from '../lib/gift-purchases';
-import { confirmCustomOrder, createCustomOrderPayLink, ensureCustomOrdersTable, parseDollarsToCents, readBrief } from '../lib/custom-orders';
+import { confirmCustomOrder, ensureCustomOrdersTable, readBrief } from '../lib/custom-orders';
 import { longDate } from '../lib/buyer-emails';
 import type { Env, HonoVars } from '../types';
 
@@ -79,13 +79,6 @@ function renderOrder(o: OrderRow, token: string, filter: string, saved: Map<stri
             <select name="status">${statusOptions(o.status)}</select>
           </label>
           <button type="submit" class="btn btn-secondary btn-sm">Save</button>
-        </form>
-        <form class="adm-status" method="post" action="/admin/orders/${encodeURIComponent(o.id)}/pay-link">
-          <input type="hidden" name="_csrf" value="${token}">
-          <label>Price in dollars
-            <input type="text" name="amount" inputmode="decimal" required pattern="\\d{1,5}(\\.\\d{2})?" placeholder="65.00">
-          </label>
-          <button type="submit" class="btn btn-secondary btn-sm">Make pay link</button>
         </form>
         ${isConfirmable(o) ? html`<form class="adm-status" method="post" action="/admin/orders/${encodeURIComponent(o.id)}/confirm">
           <input type="hidden" name="_csrf" value="${token}">
@@ -201,42 +194,6 @@ admin.post('/orders/:id/status', async (c) => {
   await ensureCustomOrdersTable(c.env.DB);
   if (!(await setOrderStatus(c.env.DB, c.get('user_id'), c.req.param('id'), status))) return c.notFound();
   return c.redirect(filter ? `/admin/orders?status=${filter}` : '/admin/orders', 303);
-});
-
-/**
- * POST /admin/orders/:id/pay-link: makes the order's Square payment link at the typed
- * price (src/lib/custom-orders.ts), so the buyer's payment brings the custom thank-you,
- * and shows it to copy to the buyer. Anyone but the studio, or a missing order, gets the
- * plain 404; a bad price or a Square failure says so, with nothing made.
- */
-admin.post('/orders/:id/pay-link', async (c) => {
-  const form = await c.req.parseBody();
-  if (!(await isStudioUser(c.env.DB, c.get('user_id')))) return c.notFound();
-  await ensureCustomOrdersTable(c.env.DB);
-  const order = await c.env.DB.prepare(`SELECT id, email FROM custom_orders WHERE id = ?`)
-    .bind(c.req.param('id')).first<{ id: string; email: string }>();
-  if (!order) return c.notFound();
-  const page = (status: 200 | 400 | 502, body: ReturnType<typeof html>) => {
-    c.header('Cache-Control', 'no-store');
-    return c.html(Layout({ c, title: 'Pay link', children: html`<section class="adm-page">
-        <div class="wrap">
-          <h1 class="adm-title">Pay link for ${order.id}</h1>
-          ${body}
-          <p><a href="/admin/orders">Back to orders</a></p>
-        </div>
-      </section>` }), status);
-  };
-  const cents = parseDollarsToCents(typeof form.amount === 'string' ? form.amount : '');
-  if (cents === null) return page(400, html`<p class="adm-empty">Type the price in dollars, like 65 or 65.00. No link was made.</p>`);
-  let url: string;
-  try {
-    url = (await createCustomOrderPayLink(c.env, order, cents)).url;
-  } catch (err) {
-    console.warn('custom_order.pay_link.failed', { order_id: order.id, error: err instanceof Error ? err.message : String(err) });
-    return page(502, html`<p class="adm-empty">Square could not make the link. No link was made; try again.</p>`);
-  }
-  return page(200, html`<p>${formatMoneyCents(cents)} for ${order.email}. Send the buyer this link:</p>
-          <p><a href="${url}" target="_blank" rel="noopener">${url}</a></p>`);
 });
 
 /**
