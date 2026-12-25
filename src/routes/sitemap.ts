@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { getCatalog, isHiddenCategory } from '../lib/catalog';
+import { consultationUrl } from '../lib/consultation';
 import type { Env, HonoVars } from '../types';
 
 const sitemap = new Hono<{ Bindings: Env; Variables: HonoVars }>();
@@ -13,6 +14,7 @@ sitemap.get('/sitemap.xml', async (c) => {
     `${origin}/subscriptions`,
     `${origin}/gift-cards`,
     `${origin}/custom-order`,
+    ...(consultationUrl(c.env) ? [`${origin}/consultation`] : []),
     ...snap.categories.filter((cat) => cat.onlineVisible && !isHiddenCategory(cat.name)).map((cat) => `${origin}/catalog/${cat.id}`),
     ...snap.items.map((it) => `${origin}/product/${it.id}`),
   ];

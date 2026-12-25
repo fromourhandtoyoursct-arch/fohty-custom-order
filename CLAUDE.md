@@ -97,6 +97,7 @@ Logo + "From Our Hand To Yours" | Our Story | Shop | Made For You, Monthly | Cus
 9. **/login** — Account login
 10. **/account** — Account dashboard (Orders, Subscriptions, Addresses, Settings tabs)
 11. **/search** — Search results
+12. **/consultation** — Free Consultation (button to the Calendly booking page; not found while CONSULTATION_URL is empty or not an https://calendly.com/ address)
 
 ### Footer (centered, single column, every page)
 Background: #3d6b4f

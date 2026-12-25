@@ -39,6 +39,8 @@ export interface Env {
   TURNSTILE_SITE_KEY?: string;
   /** Comma-separated Square item IDs the website never shows or sells; unset hides none. */
   HIDDEN_ITEM_IDS?: string;
+  /** Calendly booking page for the free consultation; empty or not https://calendly.com/, /consultation is not found. */
+  CONSULTATION_URL?: string;
 
   // Secrets (set via `wrangler secret put`)
   SQUARE_ACCESS_TOKEN: string;

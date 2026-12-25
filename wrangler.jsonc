@@ -38,7 +38,10 @@
     "HIDDEN_ITEM_IDS": "SKNBHDXYDUFXDKJRQ2Q2PRBF,LN6CZ3W6RFZUKODMS3FRMAMX,NFRYM4FGZLJF5QANQZ4OOU7Z,XEYA5YKOCIAELXHX232TWTSW,TSXJGU3LYJTCYR4GTUDH47CM,FWHARUTR3FQQAYVHY7NH6ZUJ",
     // Cloudflare Turnstile widget "FOHTY order form": the public site key. The matching
     // TURNSTILE_SECRET is a Worker secret; the form check is enforced only once it is set.
-    "TURNSTILE_SITE_KEY": "0x4AAAAAAGpfvIb2LdCccRIC"
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAGpfvIb2LdCccRIC",
+    // The Calendly booking page for the free consultation (src/lib/consultation.ts). Only an
+    // https://calendly.com/ address counts; empty or any other address, /consultation is not found.
+    "CONSULTATION_URL": ""
     // PUSHOVER_APP_TOKEN and PUSHOVER_USER_KEY (a group key or comma-separated user keys)
     // are Worker secrets for the studio's phone alerts (src/lib/alerts.ts); with either
     // unset no alert is sent. Set them in Workers and Pages > fothy > Settings > Variables and Secrets.
