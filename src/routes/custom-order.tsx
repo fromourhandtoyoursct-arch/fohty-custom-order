@@ -35,8 +35,8 @@ customOrder.get('/', requireAuth, async (c) => {
   return c.html(
     Layout({
       c,
-      title: 'Custom Order',
-      description: 'Request a quote for a custom press-on set, handcrafted just for you.',
+      title: 'Custom Press-On Nails, Made by Hand',
+      description: 'Design your own press-on nails for any occasion. Choose the shape, length, colors and style, and we make them by hand.',
       children: html`
         <section class="co-page">
           <div class="co-hero">

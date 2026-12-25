@@ -75,7 +75,7 @@ function isCurrent(path: string, href: string): boolean {
 
 export function Layout({ c, title, description, canonical, noindex, image, jsonLd, children }: LayoutProps) {
   const env = c.env;
-  const pageTitle = title === env.EMAIL_FROM_NAME ? title : `${title} · ${env.EMAIL_FROM_NAME}`;
+  const pageTitle = `${title} · ${env.EMAIL_FROM_NAME}`;
   const desc = description ?? 'Hand-crafted press-on nail sets. From Our Hand To Yours.';
   const path = c.req.path;
   const canon = canonical ?? `${env.SITE_ORIGIN}${path}`;

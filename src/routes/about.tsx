@@ -9,8 +9,8 @@ about.get('/about', (c) =>
   c.html(
     Layout({
       c,
-      title: 'Our Story',
-      description: 'Two best friends turned a shared passion into a handcrafted press-on nail studio.',
+      title: 'Our Story: Press-On Nails Made by Hand',
+      description: 'Two best friends turned a shared passion into press-on nails, handcrafted by a Licensed Nail Technician.',
       children: html`
         <section class="section-y">
           <div class="wrap" style="max-width: 880px;">

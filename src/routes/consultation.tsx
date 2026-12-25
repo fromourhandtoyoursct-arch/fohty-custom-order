@@ -13,8 +13,8 @@ consultation.get('/consultation', (c) => {
   return c.html(
     Layout({
       c,
-      title: 'Free Consultation',
-      description: 'Book a free 15 minute consultation with our Licensed Nail Technician.',
+      title: 'Free Press-On Nail Consultation',
+      description: 'New to press-ons? Book a free 15 minute video call with a Licensed Nail Technician.',
       children: html`
         <section class="section">
           <div class="container narrow-col">

@@ -57,8 +57,8 @@ subs.get('/', async (c) => {
   return c.html(
     Layout({
       c,
-      title: 'Made For You, Monthly',
-      description: 'Made For You, Monthly: handcrafted nail sets delivered on a schedule.',
+      title: 'Monthly Press-On Nail Subscription',
+      description: 'A new handcrafted press-on nail set in your mailbox every month. Choose a 3 or 6 month plan, from $36 a set.',
       children: html`
         <section class="subs-section">
           <div class="wrap">

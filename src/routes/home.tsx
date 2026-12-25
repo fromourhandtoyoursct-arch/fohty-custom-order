@@ -36,8 +36,8 @@ home.get('/', async (c) => {
   return c.html(
     Layout({
       c,
-      title: c.env.EMAIL_FROM_NAME,
-      description: 'Hand-crafted press-on nail sets. Made in small batches by us.',
+      title: 'Handcrafted Press-On Nails & Custom Sets',
+      description: 'Reusable press-on nails, handcrafted by a Licensed Nail Technician. Shop ready-made sets with 24 nails in sizes XS to XL, or design your own.',
       jsonLd: {
         '@context': 'https://schema.org',
         '@type': 'Organization',

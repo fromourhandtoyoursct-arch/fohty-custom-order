@@ -67,8 +67,8 @@ catalog.get('/', async (c) => {
   return c.html(
     Layout({
       c,
-      title: q ? `Search: ${q}` : 'Shop',
-      description: 'Browse our full collection of hand-crafted press-on nail sets.',
+      title: q ? `Search: ${q}` : 'Shop Handcrafted Press-On Nail Sets',
+      description: 'Browse reusable press-on nail sets in almond, coffin, oval and square. Every set is made by hand and comes with 24 nails, sizes XS to XL.',
       children: html`
         <section style="padding-bottom: 64px;">
           <div class="wrap">
