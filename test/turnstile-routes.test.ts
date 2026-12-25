@@ -2,7 +2,7 @@
 // (contact). The .tsx routes use extensionless imports Node cannot load, so they are
 // bundled once with esbuild (installed with wrangler) and driven with app.request().
 // The same bundle also checks the custom order quote-request wording (page, thanks
-// page, both emails), that /subscriptions has no "Subscribe directly" panel, that a
+// page, studio email), the customer's approved thank-you email and the turnaround line, that /subscriptions has no "Subscribe directly" panel, that a
 // contact submission is saved in D1 before the studio email, and the gift forms' buyer
 // email (form field, its refusal, and the Square payment link body) and the started
 // gift's D1 row.
@@ -22,7 +22,7 @@ const RESEND = 'https://api.resend.com/emails';
 let siteverifyReply = { success: false };
 let fetched: string[] = [];
 /** The Resend payloads (subject, html) the last call sent. */
-let mails: { subject: string; html: string }[] = [];
+let mails: { to: string[]; subject: string; html: string; text?: string }[] = [];
 /** When set, Square's catalog list returns one subscription plan with one variation. */
 let squarePlans = false;
 /** The request bodies the last call sent to Square's payment-links endpoint. */
@@ -211,18 +211,63 @@ test('custom order page and thanks page read as a quote request', async () => {
   }
 });
 
-// Catches: the studio or customer email still calling it an order brief with no price to
-// follow, or either email's body dropping the quote wording or the no-payment sentence.
-test('custom order submit: both emails read as a quote request', async () => {
+// Catches: the form or its thanks page missing the owner's approved turnaround line (#26),
+// so a custom order buyer is not told the ship date depends on the design.
+test('custom order page and thanks page show the turnaround line', async () => {
+  for (const path of ['/', '/thanks']) {
+    const page = pageSection(await (await call(customOrder, path, {}, {})).res.text());
+    assert.ok(page.includes('Custom orders have different turnaround times based on how detailed the design is. We will confirm your ship date by email.'), `GET ${path}`);
+  }
+});
+
+// Catches: the thanks page and the thank-you email disagreeing on whether the order is
+// confirmed or when the confirmation email comes (the page once said "shortly"). The
+// sentences are read from the email the form sends, so an edit to either side fails here.
+test('custom order thanks page repeats the email\'s not-confirmed and confirmation sentences', async () => {
+  await call(customOrder, '/submit', post(ORDER), {});
+  const text = mails.find((x) => x.to.includes(ORDER.email))?.text ?? '';
+  const notConfirmed = /Your order is not confirmed yet\./.exec(text)?.[0];
+  const confirmation = /You will get a confirmation email [^.]*\./.exec(text)?.[0];
+  assert.ok(notConfirmed && confirmation, `email lacks the sentences: ${text}`);
+  const page = pageSection(await (await call(customOrder, '/thanks', {}, {})).res.text());
+  assert.ok(page.includes(`${notConfirmed} ${confirmation}`), page);
+  assert.doesNotMatch(page, /confirmation email shortly/);
+});
+
+// Catches: the studio email still calling it an order brief with no price to follow, or
+// its body dropping the quote wording or the no-payment sentence.
+test('custom order submit: the studio email reads as a quote request', async () => {
   await call(customOrder, '/submit', post(ORDER), {});
   assert.equal(mails.length, 2);
-  for (const m of mails) {
-    assert.match(m.subject, QUOTE, `subject: ${m.subject}`);
-    assert.match(m.html, QUOTE, `email: ${m.subject}`);
-    assert.match(m.html, PRICE, `email: ${m.subject}`);
-    assert.match(m.html, NO_PAYMENT, `email: ${m.subject}`);
-    assert.doesNotMatch(m.subject + m.html, /—/, `email: ${m.subject} has an em dash`);
-  }
+  const m = mails.find((x) => !x.to.includes(ORDER.email))!;
+  assert.match(m.subject, QUOTE, `subject: ${m.subject}`);
+  assert.match(m.html, QUOTE, `email: ${m.subject}`);
+  assert.match(m.html, PRICE, `email: ${m.subject}`);
+  assert.match(m.html, NO_PAYMENT, `email: ${m.subject}`);
+  assert.doesNotMatch(m.subject + m.html, /—/, `email: ${m.subject} has an em dash`);
+});
+
+// Catches: the customer still getting the old "We received your quote request" email, or
+// the thank-you drifting from the owner's approved words (#26): the not-confirmed line, the
+// turnaround line, the request number or the sign-off missing or reworded.
+test('custom order submit: the customer gets the approved thank-you email word for word', async () => {
+  await call(customOrder, '/submit', post(ORDER), {});
+  const m = mails.find((x) => x.to.includes(ORDER.email))!;
+  assert.equal(m.subject, 'Thank you for your custom order request');
+  const ref = /Your request number is (FOTHY-CO-\w+)\./.exec(m.text ?? '')?.[1];
+  assert.ok(ref, `no request number in: ${m.text}`);
+  const approved = [
+    'Hi Ana,',
+    'Thank you for your custom order request! We are so excited to look at your design.',
+    'Your order is not confirmed yet. Each custom set is made by hand, so we first check that we can make your design in time for you. You will get a confirmation email from us within 1 to 2 business days with your price and ship date.',
+    'Custom orders have different turnaround times based on how detailed the design is.',
+    `No payment has been taken. Your request number is ${ref}.`,
+  ];
+  // This env has no photo bucket: the body is still exactly the approved lines, nothing added.
+  assert.equal(m.text, [...approved, 'With love,', 'From Our Hand To Yours'].join('\n'));
+  // The HTML body shows the same lines, in order, with the same sign-off.
+  const htmlLines = [...m.html.matchAll(/<p [^>]*>([\s\S]*?)<\/p>/g)].map((x) => x[1].replace(/&amp;/g, '&'));
+  assert.deepEqual(htmlLines, [...approved, 'With love,<br>From Our Hand To Yours']);
 });
 
 // Catches: the "Skip the quiz? Subscribe directly" panel rendering when Square has plans

@@ -3,7 +3,8 @@ import { html } from 'hono/html';
 import { Layout } from '../views/layout';
 import { csrfToken } from '../lib/csrf';
 import { consume } from '../lib/rate-limit';
-import { sendEmail } from '../lib/email';
+import { escapeHtml, sendEmail } from '../lib/email';
+import { buyerEmailHtml, P_STYLE, SIGN_OFF_TEXT } from '../lib/buyer-emails';
 import { alertFirstName, sendStudioAlert } from '../lib/alerts';
 import { turnstileWidget, verifyTurnstile } from '../lib/turnstile';
 import { STUDIO_EMAIL } from '../lib/admin';
@@ -18,6 +19,11 @@ const LENGTHS = ['Short', 'Medium', 'Long', 'Extra Long', 'Not Sure'];
 const STYLES = ['Solid Color', 'French Tip', 'Ombre / Gradient', 'Glitter / Shimmer', 'Nail Art', 'Line Art', 'Foil', 'Crystals', 'Charms', 'Themed / Character', 'Other', 'Not Sure Yet'];
 const FINISHES = ['Glossy', 'Matte', 'Chrome', 'Shimmer', 'Mix of Finishes', 'Not Sure'];
 const UNIFORMITY = ['Yes, uniform look', 'No, I want variety', 'Open to suggestions'];
+/** The owner's approved turnaround line (#26), on the form and its thanks page. */
+const TURNAROUND_LINE = 'Custom orders have different turnaround times based on how detailed the design is. We will confirm your ship date by email.';
+/** Sentences of the approved thank-you email (#26) that the thanks page repeats, so the two never disagree. */
+const NOT_CONFIRMED_LINE = 'Your order is not confirmed yet.';
+const CONFIRMATION_LINE = 'You will get a confirmation email from us within 1 to 2 business days with your price and ship date.';
 
 customOrder.get('/', (c) => {
   const error = c.req.query('error');
@@ -55,6 +61,7 @@ customOrder.get('/', (c) => {
           <div class="wrap co-form-wrap" id="co-form">
             <h2 class="co-form-head">Design Your Custom Set</h2>
             <p class="co-form-sub">Tell us what you're dreaming up and request a quote. We'll reply within 1 to 2 business days with a price for your set. No payment is taken here.</p>
+            <p class="co-form-sub">${TURNAROUND_LINE}</p>
 
             ${error
               ? html`<div class="alert alert-error">${errorMessage(error)}</div>`
@@ -210,7 +217,7 @@ customOrder.get('/', (c) => {
                       ${c.env.ORDER_PHOTOS
                         ? html`<span class="co-upload-hint">${PHOTO_HINT}</span>
                       <input type="file" name="photos" multiple accept="${PHOTO_ACCEPT}" data-co-max="${MAX_PHOTOS}" data-co-max-bytes="${MAX_PHOTO_BYTES}" data-co-max-total="${MAX_TOTAL_BYTES}" data-co-files data-co-upload style="display:none;">`
-                        : html`<span class="co-upload-hint">PNG, JPG, HEIC up to 10MB each. Names are sent with your quote request; reply to the confirmation email to attach the actual images.</span>
+                        : html`<span class="co-upload-hint">PNG, JPG, HEIC up to 10MB each. Names are sent with your quote request; reply to our thank-you email to attach the actual images.</span>
                       <input type="file" multiple accept="image/*" data-co-files style="display:none;">`}
                     </label>
                     <input type="hidden" name="photo_names" data-co-photo-names value="">
@@ -256,8 +263,9 @@ customOrder.get('/thanks', (c) =>
               <p class="co-confirm-text">
                 We're so excited to create something special just for you. We'll reply within 1 to 2 business days with a price for your set. No payment has been taken.
               </p>
+              <p class="co-confirm-text">${TURNAROUND_LINE}</p>
               <p class="co-confirm-text co-studio-line">
-                A copy of your quote request has been sent to our studio and you should receive a confirmation email shortly.
+                A copy of your quote request has been sent to our studio. ${NOT_CONFIRMED_LINE} ${CONFIRMATION_LINE}
               </p>
               <p class="co-confirm-text">
                 In the meantime, check us out on
@@ -353,7 +361,7 @@ customOrder.post('/submit', async (c) => {
     styles, finishes, uniformity, fingers, dreamDesign, photoNames,
     ordersPage: bucket ? `${c.env.SITE_ORIGIN}/admin/orders` : undefined,
   });
-  const customerHtml = buildCustomerEmail({ firstName, ref, askForPhotos: !bucket });
+  const customerMail = customerThankYouEmail({ firstName, ref });
 
   // Fire both, don't block on the second.
   c.executionCtx.waitUntil(
@@ -364,11 +372,7 @@ customOrder.post('/submit', async (c) => {
         html: studioHtml,
         replyTo: email,
       }),
-      sendEmail(c.env, {
-        to: email,
-        subject: `We received your quote request (${ref})`,
-        html: customerHtml,
-      }),
+      sendEmail(c.env, { to: email, ...customerMail }),
     ]).catch((err) => console.warn('custom-order.email.failed', err instanceof Error ? err.message : String(err)))
   );
   // Phone alert beside the emails; shape and length only when they are form options.
@@ -447,18 +451,25 @@ function buildStudioEmail(p: StudioEmailParams): string {
   </body></html>`;
 }
 
-function buildCustomerEmail(p: { firstName: string; ref: string; askForPhotos: boolean }): string {
-  return `<!DOCTYPE html><html><body style="font-family:Helvetica,Arial,sans-serif;color:#2c4a38;background:#F5F0E8;padding:40px;">
-    <table style="max-width:520px;margin:0 auto;background:#fefdfb;border-radius:12px;padding:32px;border:1px solid #b8d4c4;">
-      <tr><td>
-        <h1 style="font-family:Georgia,serif;font-size:24px;margin:0 0 16px;color:#2c4a38;">Thanks, ${esc(p.firstName)}!</h1>
-        <p style="font-size:15px;line-height:1.55;">We've received your custom order quote request (<strong>${esc(p.ref)}</strong>) and we're so excited to create something just for you.</p>
-        <p style="font-size:15px;line-height:1.55;">We'll reply within 1 to 2 business days with a price for your set. No payment has been taken.</p>
-        ${p.askForPhotos ? `<p style="font-size:15px;line-height:1.55;">Have inspiration photos? Just reply to this email with images and we'll add them to your quote request.</p>` : ''}
-        <p style="font-style:italic;color:#96c8aa;margin-top:32px;font-family:Georgia,serif;">With love,<br>From Our Hand To Yours</p>
-      </td></tr>
-    </table>
-  </body></html>`;
+/**
+ * The customer's email right after the form, in the owner's approved wording (#26, email 1),
+ * word for word: nothing is added to it.
+ */
+function customerThankYouEmail(p: { firstName: string; ref: string }): { subject: string; html: string; text: string } {
+  const subject = 'Thank you for your custom order request';
+  const lines = [
+    `Hi ${p.firstName},`,
+    'Thank you for your custom order request! We are so excited to look at your design.',
+    `${NOT_CONFIRMED_LINE} Each custom set is made by hand, so we first check that we can make your design in time for you. ${CONFIRMATION_LINE}`,
+    'Custom orders have different turnaround times based on how detailed the design is.',
+    `No payment has been taken. Your request number is ${p.ref}.`,
+  ];
+  return {
+    subject,
+    // No heading: the approved body starts at "Hi [First name],".
+    html: buyerEmailHtml('', lines.map((l) => `<p style="${P_STYLE}">${escapeHtml(l)}</p>`).join('\n        ')),
+    text: [...lines, SIGN_OFF_TEXT].join('\n'),
+  };
 }
 
 export default customOrder;

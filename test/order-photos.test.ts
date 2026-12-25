@@ -132,14 +132,15 @@ test('submit with ORDER_PHOTOS bound: images stored under the reference, email l
   assert.doesNotMatch(customer, /reply to this email with images/);
 });
 
-// Catches: the names-only fallback broken when no bucket is bound.
-test('submit with ORDER_PHOTOS unbound: names only, emails as today', async () => {
+// Catches: the names-only fallback broken when no bucket is bound, or an unapproved
+// photo request added to the customer's approved thank-you email (#26).
+test('submit with ORDER_PHOTOS unbound: names only, studio asked to get the images', async () => {
   const { sql, db } = memoryDb();
   const res = await call(customOrder, '/submit', submit({ ...ORDER, photo_names: 'one.png|two.png' }), env(db));
   assert.equal(res.headers.get('location'), '/custom-order/thanks');
   assert.deepEqual(savedOrder(sql).photoNames, ['one.png', 'two.png']);
   assert.match(mailTo(STUDIO_EMAIL), /reply with the images/);
-  assert.match(mailTo(ORDER.email), /reply to this email with images/);
+  assert.doesNotMatch(mailTo(ORDER.email), /Have inspiration photos|reply to this email with images/);
 });
 
 // Catches: the form never sending the files, or the names-only wording shown when photos really upload.
@@ -147,10 +148,11 @@ test('form sends the files only when ORDER_PHOTOS is bound', async () => {
   const { db } = memoryDb();
   const on = await (await call(customOrder, '/', {}, env(db, memoryBucket().bucket))).text();
   assert.match(on, /<input type="file" name="photos"/);
-  assert.doesNotMatch(on, /reply to the confirmation email/);
+  assert.doesNotMatch(on, /reply to our thank-you email/);
   const off = await (await call(customOrder, '/', {}, env(db))).text();
   assert.doesNotMatch(off, /name="photos"/);
-  assert.match(off, /reply to the confirmation email/);
+  // The first email is the thank-you; "confirmation email" is the later price email (#26).
+  assert.match(off, /reply to our thank-you email to attach the actual images/);
 });
 
 /** A database with the studio account, another account and one saved order, kept.png and lost.png. */
