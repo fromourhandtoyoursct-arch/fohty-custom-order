@@ -21,7 +21,7 @@ test('only the studio email passes the admin check', () => {
 test('customOrderStatusLabel shows each saved status by its label', () => {
   for (const [saved, label] of [
     ['awaiting-review', 'New'], [null, 'New'], ['new', 'New'], ['in-progress', 'In progress'],
-    ['done', 'Done'], ['spam', 'Spam'],
+    ['done', 'Done'], ['spam', 'Spam'], ['confirmed', 'Confirmed'], ['paid', 'Paid'], ['closed', 'Closed'],
   ] as const) {
     assert.equal(customOrderStatusLabel(saved), label, `customOrderStatusLabel(${JSON.stringify(saved)})`);
   }
