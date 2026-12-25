@@ -10,8 +10,8 @@ import { alertFirstName, sendStudioAlert } from '../lib/alerts';
 import { turnstileWidget, verifyTurnstile } from '../lib/turnstile';
 import { STUDIO_EMAIL } from '../lib/admin';
 import { ensureCustomOrdersTable } from '../lib/custom-orders';
-import { readSizesForm, sizesLine } from '../lib/nail-sizes';
-import { sizeFields } from '../views/nail-sizes';
+import { accountSizes, readSizesForm, saveAccountSizes, sizePills, sizesLine } from '../lib/nail-sizes';
+import { sizeBox } from '../views/nail-sizes';
 import { requireAuth, requireAuthFrom } from '../middleware/auth';
 import { MAX_PHOTOS, MAX_PHOTO_BYTES, MAX_TOTAL_BYTES, PHOTO_ACCEPT, PHOTO_HINT, savePhotos } from '../lib/order-photos';
 import type { Env, HonoVars } from '../types';
@@ -34,6 +34,7 @@ const CONFIRMATION_LINE = 'You will get a confirmation email from us within 1 to
 customOrder.get('/', requireAuth, async (c) => {
   const error = c.req.query('error');
   const email = c.get('user_email')!; // set with user_id: requireAuth guards this route
+  const saved = await accountSizes(c.env.DB, c.get('user_id')!);
   return c.html(
     Layout({
       c,
@@ -143,15 +144,9 @@ customOrder.get('/', requireAuth, async (c) => {
                 <div class="co-group">
                   <label class="co-group-label">Do you know your nail sizes?</label>
                   <div class="co-pills">
-                    <label class="co-pill"><input type="radio" name="nail_sizes" value="all24" checked data-sz-mode><span>Send me all 24</span></label>
-                    <label class="co-pill"><input type="radio" name="nail_sizes" value="known" data-sz-mode><span>I know my sizes</span></label>
+                    ${sizePills(saved, 'co-pill')}
                   </div>
-                  <p class="co-hint" data-sz-all>24 nails, XS through XL, so you can find your fit.</p>
-                  <div class="sz-box" data-sz-box hidden>
-                    <p class="sz-t">Pick a size for each finger</p>
-                    ${sizeFields(null)}
-                    <p class="sz-n">We save these in your account for next time.</p>
-                  </div>
+                  ${sizeBox(saved, 'co-hint')}
                 </div>
                 <div class="co-row co-row-2">
                   <div class="co-fld">
@@ -373,13 +368,10 @@ customOrder.post('/submit', requireAuthFrom('/custom-order'), async (c) => {
     console.warn('custom-order.persist.failed', err instanceof Error ? err.message : String(err));
   }
   // Sizes given are saved on the account for next time; "Send me all 24" never clears them.
-  if (nailSizes && nailSizes !== 'all24') {
-    try {
-      await c.env.DB.prepare(`UPDATE users SET nail_sizes = ?, updated_at = unixepoch() WHERE id = ?`)
-        .bind(JSON.stringify(nailSizes), c.get('user_id')!).run();
-    } catch (err) {
-      console.warn('custom-order.sizes.failed', err instanceof Error ? err.message : String(err));
-    }
+  try {
+    await saveAccountSizes(c.env.DB, c.get('user_id')!, nailSizes);
+  } catch (err) {
+    console.warn('custom-order.sizes.failed', err instanceof Error ? err.message : String(err));
   }
 
   const studioHtml = buildStudioEmail({

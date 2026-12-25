@@ -1,6 +1,7 @@
-// Nail size fields (#40), on /custom-order and the account Settings "My nail sizes" card
-// (src/views/nail-sizes.ts). "I know my sizes" shows the size box in place of the 24-nails line;
-// the "different hands" checkbox shows the right hand's row and the two hand labels.
+// Nail size fields (#40), on /custom-order, /style-quiz and the account Settings "My nail sizes" card,
+// as sizePills in src/lib/nail-sizes.ts and sizeBox and sizeFields in src/views/nail-sizes.ts render
+// them: "I know my sizes" shows the size box in place of the 24-nails line; the "different hands"
+// checkbox shows the right hand's row and the two hand labels.
 (function () {
   'use strict';
 

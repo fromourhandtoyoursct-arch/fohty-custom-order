@@ -3,7 +3,9 @@
  * with a second row when the two hands differ. Saved in a custom order's brief as
  * `nailSizes` and, for a sizes answer, on the account (users.nail_sizes,
  * migrations/0013_nail_sizes.sql). Sizes are a preference: an empty finger never blocks an order.
+ * The style quiz asks the same question and keeps the answer in its answers_json.
  */
+import { html, raw } from 'hono/html';
 
 /** The only sizes kept; anything else sent is dropped to an empty finger. */
 export const NAIL_SIZES = ['XS', 'S', 'M', 'L', 'XL'] as const;
@@ -41,6 +43,30 @@ export function readSizes(v: unknown): NailSizesAnswer | null {
   if (!left) return null;
   const right = raw.right === null || raw.right === undefined ? null : hand(raw.right);
   return given(left) || given(right) ? { left, right } : 'all24';
+}
+
+/** The account's saved sizes (users.nail_sizes), or null when none are saved. */
+export async function accountSizes(db: D1Database, userId: number): Promise<HandSizes | null> {
+  const row = await db.prepare(`SELECT nail_sizes FROM users WHERE id = ?`).bind(userId).first<{ nail_sizes: string | null }>();
+  const a = row?.nail_sizes ? readSizes(JSON.parse(row.nail_sizes)) : null;
+  return a && a !== 'all24' ? a : null;
+}
+
+/** Saves a sizes answer on the account for next time; "Send me all 24" or no answer leaves the saved sizes as they are. */
+export async function saveAccountSizes(db: D1Database, userId: number, a: NailSizesAnswer | null): Promise<void> {
+  if (!a || a === 'all24') return;
+  await db.prepare(`UPDATE users SET nail_sizes = ?, updated_at = unixepoch() WHERE id = ?`).bind(JSON.stringify(a), userId).run();
+}
+
+const attr = (on: boolean, name: string) => (on ? raw(` ${name}`) : '');
+
+/**
+ * The question's two answers as radios inside the page's own pill class (co-pill or sq-pill):
+ * "I know my sizes" is chosen when the account has saved sizes, else "Send me all 24".
+ */
+export function sizePills(saved: HandSizes | null, pill: string) {
+  return html`<label class="${pill}"><input type="radio" name="nail_sizes" value="all24"${attr(!saved, 'checked')} data-sz-mode><span>Send me all 24</span></label>
+                    <label class="${pill}"><input type="radio" name="nail_sizes" value="known"${attr(!!saved, 'checked')} data-sz-mode><span>I know my sizes</span></label>`;
 }
 
 /** The studio's line: '' for no answer, "All 24", or each finger's size with "not given" for an empty one. */

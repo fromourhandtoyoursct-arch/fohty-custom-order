@@ -1577,6 +1577,13 @@ p { margin-bottom: 1em; }
 }
 .sq-pill:hover { background: rgba(92, 139, 110, 0.08); }
 .sq-pill.on { background: var(--sage); color: #FFFFFF; }
+/* The nail size screen's answers are radios in sq-pill labels (sizePills, src/lib/nail-sizes.ts). */
+.sq-pill:has(input) { position: relative; }
+.sq-pill input { position: absolute; opacity: 0; pointer-events: none; }
+.sq-pill:has(input:checked) { background: var(--sage); color: #FFFFFF; }
+.sq-pill:has(input:focus-visible) { outline: 2px solid var(--sage); outline-offset: 2px; }
+.sq-sz-all { text-align: center; margin-top: 0; }
+.sq-pane .sz-box { margin-top: 0; padding: 22px; border-color: var(--hair); border-radius: 10px; background: var(--paper); }
 
 .sq-color-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
 .sq-cpill {
@@ -2418,7 +2425,7 @@ p { margin-bottom: 1em; }
   font-weight: 500; color: #5a7a68;
 }
 
-/* "Do you know your nail sizes?" box (#40), from the approved mockup; custom-order.js shows it and the right hand's row. */
+/* "Do you know your nail sizes?" box (#40), from the approved mockup; nail-sizes.js shows it and the right hand's row. */
 .sz-box { margin-top: 14px; padding: 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--cream); }
 .sz-t { margin: 0 0 12px; color: var(--ink); font-size: 15px; }
 .sz-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }

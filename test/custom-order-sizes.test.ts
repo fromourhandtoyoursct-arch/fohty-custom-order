@@ -120,6 +120,28 @@ test('GET /custom-order has the size question in step 2 with "Send me all 24" ch
   assert.match(page, /<script src="\/js\/nail-sizes\.js" defer><\/script>/);
 });
 
+// Catches: saved sizes not filling the form (still "Send me all 24", empty selects, the box hidden), the
+// right hand's row left hidden when the saved hands differ, or the page not loading the script that swaps them.
+test('GET /custom-order with saved sizes opens on "I know my sizes" with them filled in', async () => {
+  const { sql, db, user } = setup();
+  sql.prepare(`UPDATE users SET nail_sizes = ? WHERE id = ?`)
+    .run(JSON.stringify({ left: ['L', 'M', '', 'S', 'XS'], right: ['XL', '', '', '', ''] }), user);
+  const page = await (await call(customOrder, '/', {}, env(db))).text();
+  assert.ok(page.includes('<script src="/js/nail-sizes.js" defer></script>'), 'the size script is not loaded');
+  const step2 = page.slice(page.indexOf('data-co-pane="2"'), page.indexOf('data-co-pane="3"'));
+  assert.match(step2, /value="all24" data-sz-mode><span>Send me all 24/);
+  assert.match(step2, /value="known" checked data-sz-mode><span>I know my sizes/);
+  assert.match(step2, /<p class="co-hint" data-sz-all hidden>/);
+  assert.match(step2, /class="sz-box" data-sz-box>/);
+  assert.match(step2, /data-sz-hand>Left hand/);
+  assert.match(step2, /class="sz-right" data-sz-right>/);
+  assert.match(step2, /name="sizes_differ" value="1" data-sz-differ checked>/);
+  const chosen = (name: string) => step2.match(new RegExp(`<select name="${name}">([\\s\\S]*?)</select>`))?.[1].match(/<option selected>(\w+)</g)?.map((o) => o.slice(17, -1)) ?? [];
+  const hand = (side: string) => ['thumb', 'pointer', 'middle', 'ring', 'pinky'].map((f) => chosen(`size_${side}_${f}`).join(''));
+  assert.deepEqual(hand('left'), ['L', 'M', '', 'S', 'XS']);
+  assert.deepEqual(hand('right'), ['XL', '', '', '', '']);
+});
+
 // Catches: sizes not saved on the order or the account, a size outside XS to XL kept, the right hand
 // kept without the checkbox, the studio email without the sizes, or the customer email showing them.
 test('"I know my sizes" saves the sizes on the order and the account and the studio sees them', async () => {

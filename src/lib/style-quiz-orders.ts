@@ -12,6 +12,7 @@ import { alertFirstName, sendStudioAlert } from './alerts';
 import { STUDIO_EMAIL } from './admin';
 import { shippingCentsFor } from './checkout';
 import { formatMoneyCents } from './money';
+import { sizesLine, type NailSizesAnswer } from './nail-sizes';
 import type { Env } from '../types';
 
 export const TIER_DATA = {
@@ -36,7 +37,10 @@ export const QUIZ_CART_PREFIX = 'quiz:';
 
 /** The answers and contact details saved in style_quiz_orders.answers_json. */
 export interface QuizAnswers {
-  mode: string; shape: string; length: string; type: string; tone: string; design: string; scope: string; colors: string;
+  mode: string; shape: string; length: string;
+  /** The nail size answer (src/lib/nail-sizes.ts); absent on an order saved before the question, which shows no size line. */
+  nailSizes?: NailSizesAnswer;
+  type: string; tone: string; design: string; scope: string; colors: string;
   phone: string; first: string; last: string; street: string; apt: string; city: string; state: string; zip: string;
 }
 
@@ -77,6 +81,7 @@ export async function sendQuizPaidEmails(env: Env, quizId: string): Promise<void
           ${row_('Shipping', `${row.shipping === 'rush' ? 'Rush' : 'Standard'} (${formatMoneyCents(shippingCentsFor(row.shipping))})`)}
           ${row_('Shape', a.shape)}
           ${row_('Length', a.length)}
+          ${row_('Nail sizes', sizesLine(a.nailSizes))}
           ${row_('Type', a.type)}
           ${a.tone ? row_('Tone', a.tone) : ''}
           ${a.design ? row_('Design', a.design) : ''}

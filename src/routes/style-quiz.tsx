@@ -7,6 +7,8 @@ import { STUDIO_EMAIL } from '../lib/admin';
 import { requireAuth, requireAuthFrom } from '../middleware/auth';
 import { CheckoutError, createPaymentLink, shippingCentsFor } from '../lib/checkout';
 import { LUXE_WHEN, QUIZ_CART_PREFIX, TIER_DATA, tierFor, type QuizAnswers } from '../lib/style-quiz-orders';
+import { accountSizes, readSizesForm, saveAccountSizes, sizePills } from '../lib/nail-sizes';
+import { sizeBox } from '../views/nail-sizes';
 // catalog fetch removed — the redundant "inventory" pane was dropped from this page.
 import type { Env, HonoVars } from '../types';
 
@@ -44,6 +46,7 @@ styleQuiz.get('/', requireAuth, async (c) => {
   const tier = TIER_DATA.classic;
   const error = c.req.query('error');
   const email = c.get('user_email')!; // set with user_id: requireAuth guards this route
+  const saved = await accountSizes(c.env.DB, c.get('user_id')!);
 
   return c.html(
     Layout({
@@ -94,6 +97,19 @@ styleQuiz.get('/', requireAuth, async (c) => {
                 <div class="sq-nav">
                   <button type="button" class="sq-back" data-sq-go="back">← Back</button>
                   <button type="button" class="sq-next" data-sq-go="next" disabled>Next</button>
+                </div>
+              </div>
+
+              <!-- NAIL SIZES (both branches; the answer never changes the tier) -->
+              <div class="sq-pane" data-sq-pane="sizes" hidden>
+                <div class="sq-head"><h2 class="sq-q">Do you know your nail sizes?</h2></div>
+                <div class="sq-pills">
+                    ${sizePills(saved, 'sq-pill')}
+                </div>
+                ${sizeBox(saved, 'sq-sub sq-sz-all')}
+                <div class="sq-nav">
+                  <button type="button" class="sq-back" data-sq-go="back">← Back</button>
+                  <button type="button" class="sq-next" data-sq-go="next">Next</button>
                 </div>
               </div>
 
@@ -266,7 +282,8 @@ styleQuiz.get('/', requireAuth, async (c) => {
 
         <script type="application/json" id="sq-tier-data">${raw(JSON.stringify(TIER_DATA))}</script>
         <script type="application/json" id="sq-tier-rule">${raw(JSON.stringify(LUXE_WHEN))}</script>
-        <script src="/js/style-quiz.js" defer></script>`,
+        <script src="/js/style-quiz.js" defer></script>
+        <script src="/js/nail-sizes.js" defer></script>`,
     })
   );
 });
@@ -357,7 +374,9 @@ styleQuiz.post('/submit', requireAuthFrom('/style-quiz'), async (c) => {
   const planCents = TIER_DATA[tier][commitment === '6' ? 'p6' : 'p3'].total * 100;
   // 32 hex characters: the payment link's idempotency key and Square reference_id (40 at most).
   const id = crypto.randomUUID().replace(/-/g, '');
-  const answers: QuizAnswers = { mode, shape, length, type, tone, design, scope, colors, phone, first, last, street, apt, city, state, zip };
+  // The size answer goes to the studio brief only; the tier above comes from type and design alone.
+  const nailSizes = readSizesForm(get);
+  const answers: QuizAnswers = { mode, shape, length, nailSizes: nailSizes ?? undefined, type, tone, design, scope, colors, phone, first, last, street, apt, city, state, zip };
   const setStatus = (status: string, squareOrderId: string | null = null) =>
     c.env.DB.prepare(`UPDATE style_quiz_orders SET status = ?, square_order_id = ?, updated_at = unixepoch() WHERE id = ?`)
       .bind(status, squareOrderId, id).run();
@@ -369,6 +388,12 @@ styleQuiz.post('/submit', requireAuthFrom('/style-quiz'), async (c) => {
   } catch (err) {
     console.warn('style-quiz.save.failed', err instanceof Error ? err.message : String(err));
     return fail('payment', 502);
+  }
+  // Sizes given are saved on the account for next time, as a custom order does; "Send me all 24" never clears them.
+  try {
+    await saveAccountSizes(c.env.DB, userId, nailSizes);
+  } catch (err) {
+    console.warn('style-quiz.sizes.failed', err instanceof Error ? err.message : String(err));
   }
 
   try {

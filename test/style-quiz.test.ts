@@ -8,11 +8,13 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { runInNewContext } from 'node:vm';
 import { readFileSync } from 'node:fs';
+import { STUDIO_EMAIL } from '../src/lib/admin.ts';
 import { addUser, memoryDb } from './helpers/memory-db.ts';
 import { signedIn } from './helpers/signed-in.ts';
 
 type App = { request: (path: string, init: RequestInit, env: object, ctx: object) => Promise<Response> };
 let quiz: App;
+let sendQuizPaidEmails: (env: object, quizId: string) => Promise<void>;
 
 const realFetch = globalThis.fetch;
 const realWarn = console.warn;
@@ -31,11 +33,17 @@ let sqlNow: ReturnType<typeof memoryDb>['sql'];
 
 before(async () => {
   const out = await build({
-    entryPoints: ['src/routes/style-quiz.tsx'],
+    entryPoints: ['src/routes/style-quiz.tsx', 'src/lib/style-quiz-orders.ts'],
     bundle: true, format: 'esm', platform: 'node', write: false, outdir: 'out', logLevel: 'silent',
   });
+  const load = async (name: string) => {
+    const file = out.outputFiles.find((f) => f.path.endsWith(`${name}.js`));
+    assert.ok(file, `no bundle for ${name}`);
+    return import(`data:text/javascript;base64,${Buffer.from(file.text).toString('base64')}`);
+  };
   // Signed in: the quiz is behind requireAuth (sign-in itself: test/account-required.test.ts).
-  quiz = signedIn((await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`)).default as App);
+  quiz = signedIn((await load('style-quiz')).default as App);
+  sendQuizPaidEmails = (await load('style-quiz-orders')).sendQuizPaidEmails;
   console.warn = () => {};
   console.log = () => {};
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -58,13 +66,14 @@ after(() => {
   console.log = realLog;
 });
 
-/** One request with a fresh in-memory D1; returns the response and the database. */
-async function call(path: string, init: RequestInit = {}) {
+/** One request with a fresh in-memory D1 (savedSizes put on the account first); returns the response, the database and the env. */
+async function call(path: string, init: RequestInit = {}, savedSizes?: object) {
   links = [];
   mails = [];
   rowsAtLink = [];
   const { sql, db } = memoryDb();
-  addUser(sql, 'ana@example.test'); // the signed-in account (signedIn's id 1)
+  const user = addUser(sql, 'ana@example.test'); // the signed-in account (signedIn's id 1)
+  if (savedSizes) sql.prepare(`UPDATE users SET nail_sizes = ? WHERE id = ?`).run(JSON.stringify(savedSizes), user);
   sqlNow = sql;
   const kv = { get: async () => null, put: async () => undefined, delete: async () => undefined };
   const env = {
@@ -75,7 +84,7 @@ async function call(path: string, init: RequestInit = {}) {
   const pending: Promise<unknown>[] = [];
   const res = await quiz.request(path, init, env, { waitUntil: (p: Promise<unknown>) => pending.push(p), passThroughOnException() {} });
   await Promise.all(pending);
-  return Object.assign(res, { sql });
+  return Object.assign(res, { sql, env, user });
 }
 
 function post(fields: Record<string, string>, headers: Record<string, string> = {}): RequestInit {
@@ -190,11 +199,15 @@ function runQuiz(page: string, answers: [string, string][], globals: Record<stri
   };
   const one: Record<string, Stub> = {};
   const next = stub({ sqGo: 'next' });
+  const back = stub({ sqGo: 'back' });
   const picks = answers.map(([sqQ, sqVal]) => stub({ sqQ, sqVal }));
   const commit3 = stub({ sqCommitPick: '3' });
   const color = stub({ sqColor: 'pinks' });
+  // One stub per pane the page has, so the trail shows which pane each Next opens.
+  const panes = [...page.matchAll(/data-sq-pane="([^"]+)"/g)].map((m) => stub({ sqPane: m[1] }));
   const lists: Record<string, Stub[]> = {
-    '[data-sq-go]': [next], '[data-sq-q]': picks, '[data-sq-commit-pick]': [commit3], '[data-sq-color]': [color],
+    '[data-sq-go]': [next, back], '[data-sq-q]': picks, '[data-sq-commit-pick]': [commit3], '[data-sq-color]': [color],
+    '[data-sq-pane]': panes,
   };
   const document = {
     getElementById: json,
@@ -205,8 +218,15 @@ function runQuiz(page: string, answers: [string, string][], globals: Record<stri
   for (const p of picks) p.listeners.click();
   color.listeners.click();
   commit3.listeners.click();
-  for (let i = 0; i < 8; i++) next.listeners.click(); // q1 to cart: the script stops at the cart pane
-  return (sel: string) => one[sel];
+  /** [the pane shown, the progress bar's width] after each Next. */
+  const trail: [string, string][] = [];
+  for (let i = 0; i < 9; i++) { // q1 through the cart to checkout, where Next stays, on the longer (design) branch
+    next.listeners.click();
+    trail.push([panes.filter((p) => !p.hidden).map((p) => p.dataset.sqPane).join(','), one['[data-sq-fill]'].style.width]);
+  }
+  /** Clicks Back and returns the pane it shows. */
+  const goBack = () => { back.listeners.click(); return panes.filter((p) => !p.hidden).map((p) => p.dataset.sqPane).join(','); };
+  return Object.assign((sel: string) => one[sel], { trail, goBack });
 }
 
 const BASE: [string, string][] = [['shape', 'Almond'], ['length', 'Short']];
@@ -311,4 +331,105 @@ test('page and script: no em dash in what the customer reads', async () => {
   const bold = runQuiz(page, [...BASE, ['type', 'design'], ['design', 'bold'], ['scope', 'all']]);
   assert.equal(bold('[data-sq-profile-name]').textContent, 'Full Expression', 'not the bold, all-nails branch');
   assert.doesNotMatch(bold('[data-sq-profile-text]').textContent, /—/, 'bold, all-nails profile text');
+});
+
+/** The size screen's pane on the quiz page. */
+function sizesPane(page: string) {
+  const start = page.indexOf('data-sq-pane="sizes"');
+  assert.ok(start >= 0, 'no size screen');
+  return page.slice(start, page.indexOf('data-sq-pane="q3"'));
+}
+
+// Catches (#40): the size screen missing, out of place (not right after length), in the custom order
+// form's look instead of the quiz's, with other words, its Next disabled, or "Send me all 24" not chosen
+// when nothing is saved; or the page not loading the script that opens the size box.
+test('page: the size screen follows the length question, with the question and "Send me all 24" chosen', async () => {
+  const page = await (await call('/')).text();
+  assert.ok(page.indexOf('data-sq-pane="q2"') < page.indexOf('data-sq-pane="sizes"'), 'size screen before length');
+  const pane = sizesPane(page);
+  assert.match(pane, /<h2 class="sq-q">Do you know your nail sizes\?<\/h2>/);
+  assert.match(pane, /<label class="sq-pill"><input type="radio" name="nail_sizes" value="all24" checked data-sz-mode><span>Send me all 24<\/span><\/label>/);
+  assert.match(pane, /<label class="sq-pill"><input type="radio" name="nail_sizes" value="known" data-sz-mode><span>I know my sizes<\/span><\/label>/);
+  assert.match(pane, /<p class="sq-sub sq-sz-all" data-sz-all>24 nails, XS through XL, so you can find your fit\.<\/p>/);
+  assert.match(pane, /class="sz-box" data-sz-box hidden/);
+  for (const label of ['Pick a size for each finger', 'Thumb', 'Pointer', 'Middle', 'Ring', 'Pinky', 'Left hand', 'Right hand',
+    'My left and right hands are different', 'We save these in your account for next time.']) assert.ok(pane.includes(label), label);
+  assert.match(pane, /<select name="size_right_pinky">\s*<option value="">Select<\/option>\s*<option>XS<\/option><option>S<\/option><option>M<\/option><option>L<\/option><option>XL<\/option>/);
+  assert.match(pane, /<button type="button" class="sq-next" data-sq-go="next">Next<\/button>/);
+  assert.ok(page.includes('<script src="/js/nail-sizes.js" defer></script>'), 'the size script is not loaded');
+});
+
+// Catches (#40): saved sizes not filling the quiz's size screen, or the right hand's row hidden when the hands differ.
+test('page: with saved sizes the size screen opens on "I know my sizes" with them filled in', async () => {
+  const pane = sizesPane(await (await call('/', {}, { left: ['M', 'S', '', '', ''], right: ['', '', '', '', 'XS'] })).text());
+  assert.match(pane, /value="all24" data-sz-mode>/);
+  assert.match(pane, /value="known" checked data-sz-mode>/);
+  assert.match(pane, /data-sz-all hidden>/);
+  assert.match(pane, /class="sz-box" data-sz-box>/);
+  assert.match(pane, /class="sz-right" data-sz-right>/);
+  assert.match(pane, /data-sz-differ checked>/);
+  const chosen = (name: string) =>
+    pane.match(new RegExp(`<select name="${name}">([\\s\\S]*?)</select>`))?.[1].match(/<option selected>(\w+)</)?.[1] ?? '';
+  assert.deepEqual(['size_left_thumb', 'size_left_pointer', 'size_left_middle', 'size_right_thumb', 'size_right_pinky'].map(chosen),
+    ['M', 'S', '', '', 'XS']);
+  assert.equal(pane.match(/<option selected>/g)?.length, 3, 'only the saved fingers are chosen');
+});
+
+// Catches (#40): a quiz branch skipping the size screen, the progress bar not counting it (two panes at
+// one width), or Back from the type question jumping over it.
+test('script: both branches pass through the size screen after length, and the progress bar counts it', async () => {
+  const page = await (await call('/')).text();
+  const solid = runQuiz(page, [...BASE, ['type', 'solid'], ['tone', 'neutral']]);
+  assert.deepEqual(solid.trail, [['q2', '9%'], ['sizes', '18%'], ['q3', '27%'], ['q4a', '36%'], ['q6', '64%'],
+    ['profile', '73%'], ['cart', '82%'], ['checkout', '91%'], ['checkout', '91%']]);
+  const design = runQuiz(page, [...BASE, ['type', 'design'], ['design', 'simple'], ['scope', 'all']]);
+  assert.deepEqual(design.trail.map(([p]) => p), ['q2', 'sizes', 'q3', 'q4b', 'q5', 'q6', 'profile', 'cart', 'checkout']);
+  const backs = Array.from({ length: 8 }, () => design.goBack());
+  assert.deepEqual(backs, ['cart', 'profile', 'q6', 'q5', 'q4b', 'q3', 'sizes', 'q2']);
+});
+
+/** The email sent to `to` by the last call or sendQuizPaidEmails. */
+function mailTo(to: string): string {
+  const m = (mails as { to: string[]; html: string }[]).find((e) => e.to.includes(to));
+  assert.ok(m, `no email to ${to}`);
+  return m.html;
+}
+
+// Catches (#40): the quiz dropping the size answer or keeping a size outside XS to XL, the sizes not saved on
+// the account, the answer changing the tier or the price, the paid studio brief without the sizes, or the
+// customer's confirmation showing them.
+test('submit and paid emails: the sizes are kept and saved, the studio brief shows them, the customer email does not', async () => {
+  const res = await call('/submit', post({ type: 'design', design: 'bold', scope: 'all',
+    nail_sizes: 'known', size_left_thumb: 'L', size_left_pointer: 'XXL', size_left_ring: 'S', size_right_thumb: 'M' }));
+  const row = res.sql.prepare(`SELECT id, tier, amount_cents, answers_json FROM style_quiz_orders`).get() as Record<string, string | number>;
+  const sizes = { left: ['L', '', '', 'S', ''], right: null };
+  assert.deepEqual(JSON.parse(String(row.answers_json)).nailSizes, sizes);
+  const saved = res.sql.prepare(`SELECT nail_sizes FROM users WHERE id = ?`).get(res.user) as { nail_sizes: string };
+  assert.deepEqual(JSON.parse(saved.nail_sizes), sizes);
+  assert.deepEqual([row.tier, row.amount_cents, links[0].order.line_items[0].base_price_money],
+    ['luxe', 15599, { amount: 15000, currency: 'USD' }], 'Luxe 3 months plus Standard shipping, as with no size answer');
+  await sendQuizPaidEmails(res.env, String(row.id));
+  assert.match(mailTo(STUDIO_EMAIL), /Length<\/td><td[^>]*>Short<\/td><\/tr>\s*<tr><td[^>]*>Nail sizes<\/td><td[^>]*>Thumb L, Pointer not given, Middle not given, Ring S, Pinky not given<\/td>/);
+  assert.doesNotMatch(mailTo('ana@example.test'), /Nail sizes|not given|Thumb|All 24/);
+});
+
+// Catches (#40): "Send me all 24" in the quiz clearing the saved sizes, or the studio brief not saying "All 24".
+test('submit and paid emails: "Send me all 24" keeps the saved sizes and the studio brief says All 24', async () => {
+  const before = { left: ['M', 'M', 'M', 'M', 'M'], right: null };
+  const res = await call('/submit', post({ type: 'solid', tone: 'neutral', nail_sizes: 'all24', size_left_thumb: 'L' }), before);
+  const row = res.sql.prepare(`SELECT id, answers_json FROM style_quiz_orders`).get() as Record<string, string>;
+  assert.equal(JSON.parse(row.answers_json).nailSizes, 'all24');
+  const saved = res.sql.prepare(`SELECT nail_sizes FROM users WHERE id = ?`).get(res.user) as { nail_sizes: string };
+  assert.deepEqual(JSON.parse(saved.nail_sizes), before);
+  await sendQuizPaidEmails(res.env, row.id);
+  assert.match(mailTo(STUDIO_EMAIL), /Nail sizes<\/td><td[^>]*>All 24<\/td>/);
+});
+
+// Catches (#40): an order saved before the size question (no answer) given a size line in the studio brief.
+test('paid emails: a quiz order with no size answer has no size line', async () => {
+  const res = await call('/submit', post({ type: 'solid', tone: 'neutral' }));
+  const row = res.sql.prepare(`SELECT id, answers_json FROM style_quiz_orders`).get() as Record<string, string>;
+  assert.equal(JSON.parse(row.answers_json).nailSizes, undefined);
+  await sendQuizPaidEmails(res.env, row.id);
+  assert.doesNotMatch(mailTo(STUDIO_EMAIL), /Nail sizes/);
 });

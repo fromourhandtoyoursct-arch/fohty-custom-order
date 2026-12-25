@@ -21,7 +21,8 @@
   function paneFor(s) { return document.querySelector('[data-sq-pane="' + s + '"]'); }
   function nextOf(s) {
     if (s === 'q1') return 'q2';
-    if (s === 'q2') return 'q3';
+    if (s === 'q2') return 'sizes';
+    if (s === 'sizes') return 'q3';
     if (s === 'q3') return state.type === 'solid' ? 'q4a' : 'q4b';
     if (s === 'q4a') return 'q6';
     if (s === 'q4b') return 'q5';
@@ -34,7 +35,8 @@
   function prevOf(s) {
     if (s === 'q1') return 'q1';
     if (s === 'q2') return 'q1';
-    if (s === 'q3') return 'q2';
+    if (s === 'sizes') return 'q2';
+    if (s === 'q3') return 'sizes';
     if (s === 'q4a') return 'q3';
     if (s === 'q4b') return 'q3';
     if (s === 'q5') return 'q4b';
@@ -44,14 +46,12 @@
     if (s === 'checkout') return 'cart';
     return s;
   }
-  function stepIndex(s) {
-    var qp = ['q1','q2','q3','q4a','q4b','q5','q6','profile','cart','checkout'];
-    return qp.indexOf(s);
-  }
+  // Every pane in order; the progress bar is the current pane's place in this list.
+  var STEPS = ['q1','q2','sizes','q3','q4a','q4b','q5','q6','profile','cart','checkout'];
   function updateProgress() {
     var fill = document.querySelector('[data-sq-fill]');
-    var t = 10;
-    var i = Math.max(0, stepIndex(STEP));
+    var t = STEPS.length;
+    var i = Math.max(0, STEPS.indexOf(STEP));
     fill.style.width = Math.round(i / t * 100) + '%';
   }
   function show(s) {

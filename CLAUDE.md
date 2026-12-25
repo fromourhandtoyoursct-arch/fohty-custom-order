@@ -192,7 +192,7 @@ Background: #3d6b4f
 - 4-step form in white card:
   - Step 1 (You): First Name*, Last Name, Email*, Phone. Only name + email required.
   - Step 2 (Nails): Shape pills (single-select), Length pills (single-select), "Do you know your nail sizes?" (see below), Quantity dropdown, Deadline date
-  - Nail sizes question: pills "Send me all 24" (chosen at first, with the line "24 nails, XS through XL, so you can find your fit.") and "I know my sizes", which opens a box with a select per finger (Thumb, Pointer, Middle, Ring, Pinky; XS, S, M, L, XL), the checkbox "My left and right hands are different" (adds a Right hand row) and "We save these in your account for next time." An empty finger never blocks the order and any other size is dropped. Sizes given are kept on the order and on the account (users.nail_sizes); "Send me all 24" never clears them. The studio email and /admin/orders show the sizes per finger ("not given" for an empty one) or "All 24"; customer emails never show sizes.
+  - Nail sizes question: pills "Send me all 24" (chosen at first, with the line "24 nails, XS through XL, so you can find your fit.") and "I know my sizes", which opens a box with a select per finger (Thumb, Pointer, Middle, Ring, Pinky; XS, S, M, L, XL), the checkbox "My left and right hands are different" (adds a Right hand row) and "We save these in your account for next time." An empty finger never blocks the order and any other size is dropped. Sizes given are kept on the order and on the account (users.nail_sizes); "Send me all 24" never clears them. When the account has saved sizes, this form and the style quiz open with "I know my sizes" chosen and those sizes filled in (the Right hand row shown when the hands differ). The studio email and /admin/orders show the sizes per finger ("not given" for an empty one) or "All 24"; customer emails never show sizes.
   - Step 3 (Design): Style pills (MULTI-select: Solid Color, French Tip, Ombre/Gradient, Glitter/Shimmer, Nail Art, Line Art, Foil, Crystals, Charms, Themed/Character, Other, Not Sure Yet), Finish pills (MULTI-select), Same design on all fingers (single-select with conditional finger builder)
   - Step 4 (Final touches): Dream design textarea, Photo upload, Submit
 - Confirmation: checkmark, "You're All Set!", live Instagram link, sign-off
@@ -200,7 +200,8 @@ Background: #3d6b4f
 
 ### Style Quiz (/style-quiz)
 - An account is required: a signed-out visitor is sent to sign in before the quiz starts, and the order is saved under the account. The email field is prefilled with the account's email and can be changed. The thanks page stays open to everyone.
-- 6 questions: Shape, Length, Solid/Design (branches), Tone or Style, Placement (design only), Colors
+- 7 questions: Shape, Length, Nail sizes, Solid/Design (branches), Tone or Style, Placement (design only), Colors
+- Nail sizes: its own screen right after Length, in the quiz's look, with the Custom Order form's question, words and choices ("Send me all 24" or "I know my sizes" with a size per finger). Both branches pass through it and the progress bar counts it; it never changes the tier or the price. The answer is kept in the quiz answers, sizes given are saved on the account like a custom order's, and the studio's paid brief shows the sizes per finger ("not given" for an empty one) or "All 24"; the customer's confirmation shows no sizes.
 - Branching: Solid → Tone (bright/neutral) → Colors. Design → Style (simple/bold) → Placement (all/accent) → Colors
 - Profile result with style name, spec tags, color palette, direction for nail tech
 - Auto-assigns Classic or Luxe tier based on answers (solid/simple = Classic, bold = Luxe)
