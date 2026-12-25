@@ -140,9 +140,41 @@ async function currentToken(env: Env, secret: string, nowSec: number, tokens: st
   }
 }
 
-async function readState(env: Env): Promise<SyncState> {
+/** What the last syncs found, for the studio page; all null before the first sync. */
+export async function readState(env: Env): Promise<SyncState> {
   const s = (await env.CACHE.get(SYNC_STATE_KEY, { type: 'json' })) as SyncState | null;
   return s ?? { lastGoodAt: null, captionsSent: null, lastError: null, lastErrorAt: null };
+}
+
+export type PostChoice = 'hide' | 'show';
+export interface StudioPost {
+  id: string; permalink: string | null; media_type: string; image_url: string | null; caption: string | null;
+  posted_at: number; auto_hidden: 0 | 1; choice: PostChoice | null;
+  /** 1 when the homepage and Show more show the post (SHOWN_SQL). */
+  showing: 0 | 1;
+  /** 1 when the studio's choice, or with none the event check, lets it show (CHOSEN_SQL). */
+  chosen: 0 | 1;
+}
+
+/** Shown by the studio's choice, or by no choice and not spotted as an event. */
+const CHOSEN_SQL = `(choice = 'show' OR (choice IS NULL AND auto_hidden = 0))`;
+/** The one rule for a post the site shows: CHOSEN_SQL, with a picture and a link. visiblePosts and studioPosts both read it. */
+const SHOWN_SQL = `(image_url IS NOT NULL AND permalink IS NOT NULL AND ${CHOSEN_SQL})`;
+
+/** Every saved post, newest first, for the studio page (/admin/instagram). The caller checks isStudioUser. */
+export async function studioPosts(db: D1Database): Promise<StudioPost[]> {
+  const { results } = await db.prepare(
+    `SELECT id, permalink, media_type, image_url, caption, posted_at, auto_hidden, choice,
+         ${SHOWN_SQL} AS showing, ${CHOSEN_SQL} AS chosen
+       FROM instagram_posts ORDER BY posted_at DESC, id DESC`
+  ).all<StudioPost>();
+  return results;
+}
+
+/** The studio's Hide or Show on one post, which no sync changes; false when no post has that id. The caller checks isStudioUser. */
+export async function setPostChoice(db: D1Database, id: string, choice: PostChoice): Promise<boolean> {
+  const res = await db.prepare(`UPDATE instagram_posts SET choice = ? WHERE id = ?`).bind(choice, id).run();
+  return (res.meta.changes ?? 0) > 0;
 }
 
 /** Tiles the homepage shows first, and each "Show more" adds. */
@@ -162,8 +194,7 @@ export interface FeedCursor { posted_at: number; id: string }
 export async function visiblePosts(db: D1Database, after: FeedCursor | null): Promise<{ posts: FeedPost[]; next: FeedCursor | null }> {
   const { results } = await db.prepare(
     `SELECT id, permalink, media_type, image_url, posted_at FROM instagram_posts
-       WHERE image_url IS NOT NULL AND permalink IS NOT NULL
-         AND (choice = 'show' OR (choice IS NULL AND auto_hidden = 0))
+       WHERE ${SHOWN_SQL}
          AND (?1 IS NULL OR posted_at < ?1 OR (posted_at = ?1 AND id < ?2))
        ORDER BY posted_at DESC, id DESC LIMIT ?3`
   ).bind(after?.posted_at ?? null, after?.id ?? null, FEED_PAGE + 1).all<FeedPost>();

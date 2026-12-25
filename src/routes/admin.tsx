@@ -10,7 +10,8 @@ import { ORDER_STATUSES, customOrderStatusLabel, isConfirmable, isOrderStatus, i
 import { MAX_PHOTOS, photoKey, photoView, savedPhotos } from '../lib/order-photos';
 import { XLSX_TYPE, xlsx } from '../lib/xlsx';
 import { csrfToken } from '../lib/csrf';
-import { formatEastern } from '../lib/version';
+import { easternDate, formatEastern } from '../lib/version';
+import { readState, setPostChoice, studioPosts, type StudioPost } from '../lib/instagram';
 import { formatMoneyCents } from '../lib/money';
 import { unpaidGiftPurchases, type UnpaidGift } from '../lib/gift-purchases';
 import { confirmCustomOrder, ensureCustomOrdersTable, readBrief } from '../lib/custom-orders';
@@ -149,6 +150,7 @@ admin.get('/orders', async (c) => {
             </label>
             <button type="submit" class="btn btn-secondary btn-sm">Filter</button>
             <a class="btn btn-secondary btn-sm" href="${filter ? `/admin/orders.xlsx?status=${filter}` : '/admin/orders.xlsx'}" download>Download to Excel</a>
+            <a class="btn btn-secondary btn-sm" href="/admin/instagram">Instagram posts</a>
           </form>
           ${orders.length === 0
             ? html`<p class="adm-empty">No orders yet</p>`
@@ -228,6 +230,89 @@ admin.post('/orders/:id/confirm', async (c) => {
     case 'email-failed': return page(502, html`<p class="adm-empty">Confirmed and the pay link was made, but the email to ${r.email} did not send. Send the buyer this link:</p>${link(r.url)}`);
     case 'sent': return page(200, html`<p>Confirmed at ${formatMoneyCents(r.cents)}, ships by ${longDate(r.shipBy)}. The confirmation email with this pay link went to ${r.email}:</p>${link(r.url)}`);
   }
+});
+
+/** How much of a caption the studio Instagram page shows. */
+const CAPTION_START = 80;
+
+function captionStart(caption: string | null): string {
+  if (caption === null) return '';
+  const chars = [...caption.trim()];
+  return chars.length > CAPTION_START ? `${chars.slice(0, CAPTION_START).join('').trimEnd()}...` : chars.join('');
+}
+
+/** Showing or Hidden as the homepage has it (StudioPost.showing), and why when it is not the studio's own Hide. */
+function postState(p: StudioPost): string {
+  if (p.showing) return 'Showing';
+  if (!p.chosen) return p.choice === null ? 'Hidden, looks like an event' : 'Hidden';
+  return p.image_url === null ? 'Hidden, no picture from Instagram' : 'Hidden, no link from Instagram';
+}
+
+function renderPost(p: StudioPost, token: string) {
+  // The button flips the studio's choice; a post with no picture or link stays off the site either way.
+  const hidden = !p.chosen;
+  const date = longDate(easternDate(new Date(p.posted_at * 1000)));
+  const picture = p.image_url === null
+    ? html`<span class="adm-ig-nopic">No picture</span>`
+    : html`<img src="${p.image_url}" alt="" loading="lazy">`;
+  return html`<article class="adm-order adm-ig-post">
+        ${p.permalink === null ? picture : html`<a href="${p.permalink}" target="_blank" rel="noopener">${picture}</a>`}
+        <div>
+          <p class="adm-ig-date">${date} (${p.media_type === 'VIDEO' ? 'reel' : 'post'})</p>
+          <p class="adm-ig-caption">${captionStart(p.caption)}</p>
+          <p class="adm-ig-state">${postState(p)}</p>
+          <form class="adm-status" method="post" action="/admin/instagram/${encodeURIComponent(p.id)}">
+            <input type="hidden" name="_csrf" value="${token}">
+            <input type="hidden" name="choice" value="${hidden ? 'show' : 'hide'}">
+            <button type="submit" class="btn btn-secondary btn-sm">${hidden ? 'Show' : 'Hide'}</button>
+          </form>
+        </div>
+      </article>`;
+}
+
+/**
+ * GET /admin/instagram (#33): every saved Instagram post, newest first, with its picture, date,
+ * the start of its caption, whether the homepage shows it, and one Hide or Show button.
+ * Anyone but the studio gets the plain 404.
+ */
+admin.get('/instagram', async (c) => {
+  if (!(await isStudioUser(c.env.DB, c.get('user_id')))) return c.notFound();
+  const [posts, state] = await Promise.all([studioPosts(c.env.DB), readState(c.env)]);
+  const token = csrfToken(c);
+  c.header('Cache-Control', 'no-store');
+  return c.html(
+    Layout({
+      c,
+      title: 'Instagram posts',
+      children: html`<section class="adm-page">
+        <div class="wrap">
+          <h1 class="adm-title">Instagram posts</h1>
+          ${c.env.INSTAGRAM_TOKEN ? '' : html`<p class="adm-empty">Instagram is not connected yet.</p>`}
+          ${state.captionsSent === false
+            ? html`<p class="adm-empty">Instagram did not send captions, so events are not spotted automatically. Use Hide.</p>` : ''}
+          <p class="adm-empty">${state.lastGoodAt === null ? 'No good sync yet.' : `Last good sync: ${formatEastern(new Date(state.lastGoodAt))}`}</p>
+          <p><a href="/admin/orders">Back to orders</a></p>
+          ${posts.length === 0
+            ? html`<p class="adm-empty">No posts saved yet</p>`
+            : posts.map((p) => renderPost(p, token))}
+        </div>
+      </section>`,
+    })
+  );
+});
+
+/**
+ * POST /admin/instagram/:id: the studio's Hide or Show on one post (CSRF checked by the
+ * site-wide middleware), then back to the page. Anyone but the studio, a choice that is
+ * not hide or show, or a missing post gets the plain 404.
+ */
+admin.post('/instagram/:id', async (c) => {
+  const form = await c.req.parseBody();
+  const choice = form.choice;
+  if (choice !== 'hide' && choice !== 'show') return c.notFound();
+  if (!(await isStudioUser(c.env.DB, c.get('user_id')))) return c.notFound();
+  if (!(await setPostChoice(c.env.DB, c.req.param('id'), choice))) return c.notFound();
+  return c.redirect('/admin/instagram', 303);
 });
 
 /** GET /admin/orders/photo/:ref/:n: one saved photo, full size, for the studio only. */
