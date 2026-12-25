@@ -7,9 +7,9 @@
 import '../scripts/ts-hooks.mjs';
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import { memoryDb } from './helpers/memory-db.ts';
+import { wranglerConfig } from './helpers/wrangler-config.ts';
 
 const { default: worker } = await import('../src/index.ts');
 const { sendDueGifts } = await import('../src/lib/gift-delivery.ts');
@@ -59,11 +59,9 @@ const toRecipient = () => mails.filter((m) => m.to.includes(RECIPIENT));
 const status = (id: string) =>
   (sql.prepare(`SELECT status FROM gift_card_activations WHERE square_order_id = ?`).get(id) as { status: string }).status;
 
-/** The crons wrangler.jsonc deploys. Its only comments are whole `//` lines; any other shape fails JSON.parse here. */
+/** The crons wrangler.jsonc deploys. */
 function configuredCrons(): string[] {
-  const text = readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8');
-  const config = JSON.parse(text.split('\n').filter((line) => !line.trim().startsWith('//')).join('\n'));
-  const crons = config?.triggers?.crons;
+  const crons = wranglerConfig()?.triggers?.crons;
   assert.ok(Array.isArray(crons) && crons.length > 0, 'wrangler.jsonc has no triggers.crons');
   return crons;
 }

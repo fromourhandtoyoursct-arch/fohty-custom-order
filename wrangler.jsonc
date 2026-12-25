@@ -33,8 +33,9 @@
     "WEBHOOK_NOTIFICATION_URL": "https://fromourhandtoyours.com/api/webhooks/square",
     "EMAIL_FROM": "noreply@fromourhandtoyours.com",
     "EMAIL_FROM_NAME": "From Our Hand To Yours",
-    // Square items the website never shows or sells (in-person only); comma-separated.
-    "HIDDEN_ITEM_IDS": "SKNBHDXYDUFXDKJRQ2Q2PRBF",
+    // Square items the website never shows or sells; comma-separated. It holds in-person-only
+    // items and sets that wait for a styled photo: take a set's id off once its photo is in Square.
+    "HIDDEN_ITEM_IDS": "SKNBHDXYDUFXDKJRQ2Q2PRBF,LN6CZ3W6RFZUKODMS3FRMAMX,NFRYM4FGZLJF5QANQZ4OOU7Z,XEYA5YKOCIAELXHX232TWTSW,TSXJGU3LYJTCYR4GTUDH47CM,FWHARUTR3FQQAYVHY7NH6ZUJ",
     // Cloudflare Turnstile widget "FOHTY order form": the public site key. The matching
     // TURNSTILE_SECRET is a Worker secret; the form check is enforced only once it is set.
     "TURNSTILE_SITE_KEY": "0x4AAAAAAGpfvIb2LdCccRIC"
