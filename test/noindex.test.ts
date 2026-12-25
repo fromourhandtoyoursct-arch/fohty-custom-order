@@ -11,6 +11,8 @@ import { memoryDb, signIn } from './helpers/memory-db.ts';
 import { memoryKv } from './helpers/memory-kv.ts';
 
 const { default: worker } = await import('../src/index.ts');
+const { cartKvKey } = await import('../src/lib/cart.ts');
+const { sha256Base64Url } = await import('../src/lib/crypto.ts');
 
 const ORIGIN = 'https://shop.example.test';
 const ctx = { waitUntil() {}, passThroughOnException() {}, props: {} } as unknown as ExecutionContext;
@@ -24,17 +26,26 @@ const SNAP = {
   }],
 };
 
+/** A bag that holds one V1 line, sent only when a caller passes its cookie. */
+const FULL_CART = 'fullcart_noindex_0001';
+/** A live magic link with no init cookie in the request, so /auth/magic/<it> shows the confirm page. */
+const MAGIC = 'tok_noindex_confirm_0001';
+
 /** GET each path over one in-memory D1, signed in, and return each page's status and HTML. */
-async function pages(paths: string[]): Promise<{ path: string; status: number; html: string }[]> {
+async function pages(paths: string[], cookie = ''): Promise<{ path: string; status: number; html: string }[]> {
   const m = memoryDb();
   const { token } = await signIn(m.sql, 'ana@example.test');
+  m.sql.prepare(`INSERT INTO magic_links (token_hash, init_nonce_hash, email, expires_at) VALUES (?, 'x', 'ana@example.test', ?)`)
+    .run(await sha256Base64Url(MAGIC), Math.floor(Date.now() / 1000) + 600);
+  const bag = { id: FULL_CART, version: 1, created_at: 0, updated_at: 0, items: [{ variation_id: 'V1', qty: 1, added_at: 0 }] };
   const env = {
-    DB: m.db, CACHE: memoryKv({ 'catalog:current': JSON.stringify(SNAP) }), SITE_ORIGIN: ORIGIN,
-    SQUARE_LOCATION_ID: 'L1', EMAIL_FROM_NAME: 'From Our Hand To Yours',
+    DB: m.db, SITE_ORIGIN: ORIGIN, SQUARE_LOCATION_ID: 'L1', EMAIL_FROM_NAME: 'From Our Hand To Yours',
+    CACHE: memoryKv({ 'catalog:current': JSON.stringify(SNAP), [cartKvKey(FULL_CART)]: JSON.stringify(bag) }),
   };
   const out = [];
   for (const path of paths) {
-    const res = await worker.fetch(new Request(`${ORIGIN}${path}`, { headers: { cookie: `__Host-session=${token}` } }), env as never, ctx);
+    const headers = { cookie: `__Host-session=${token}${cookie}` };
+    const res = await worker.fetch(new Request(`${ORIGIN}${path}`, { headers }), env as never, ctx);
     out.push({ path, status: res.status, html: await res.text() });
   }
   return out;
@@ -49,6 +60,21 @@ test('utility and account pages carry the robots noindex meta tag', async () => 
   ];
   for (const { path, status, html } of await pages(paths)) {
     assert.equal(status, path === '/account/orders/missing' ? 404 : 200, `GET ${path} status`);
+    assert.ok(html.includes(NOINDEX), `GET ${path} has no robots noindex meta tag`);
+  }
+});
+
+// Catches: noindex dropped from the bag-with-items page (bagPage), the magic-link confirm page or
+// authErrorPage, which the empty /cart and the pages above never render.
+test('bag with items, sign-in confirm and sign-in error pages carry the robots noindex meta tag', async () => {
+  const want: Record<string, RegExp> = {
+    '/cart': /<h1>Almost yours\.<\/h1>/,
+    [`/auth/magic/${MAGIC}`]: /<h1>Confirm sign in<\/h1>/,
+    '/auth/magic/bad': /<h1>We couldn't sign you in<\/h1>/,
+  };
+  for (const { path, status, html } of await pages(Object.keys(want), `; __Host-cart=${FULL_CART}`)) {
+    assert.equal(status, 200, `GET ${path} status`);
+    assert.match(html.replace(/&#39;/g, "'"), want[path], `GET ${path} is not the page under test`);
     assert.ok(html.includes(NOINDEX), `GET ${path} has no robots noindex meta tag`);
   }
 });
