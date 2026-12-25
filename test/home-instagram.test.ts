@@ -1,6 +1,6 @@
 // The homepage "Follow along on Instagram" section and its Show more route (#33,
 // src/routes/home.tsx, src/views/components/instagram-feed.tsx, src/lib/instagram.ts
-// visiblePosts) and public/js/instagram.js, and the See all sets button above it (#37).
+// visiblePosts) and public/js/instagram.js, the four choices above it (#38) and /catalog keeping the sets.
 // Runs through the Worker over the in-memory D1.
 // Imports the loader hooks first, so it also runs alone with `node --test`.
 import '../scripts/ts-hooks.mjs';
@@ -78,11 +78,11 @@ function cursorUrl(id: string): string {
 // Catches: the section missing or out of place, more or fewer than the 12 newest, a hidden,
 // auto-hidden, picture-less or link-less post shown, a 'show' choice not beating auto_hidden,
 // a Show more that is not the secondary button linking to the next page, and an Instagram embed.
-test('homepage shows the 12 newest visible tiles under the sets, with Show more to the next page', async () => {
+test('homepage shows the 12 newest visible tiles under the choices, with Show more to the next page', async () => {
   addFeed();
   const body = await page('/');
   const at = body.indexOf('<section class="ig-section"');
-  assert.ok(at > body.indexOf('Our shop is being prepared') && at < body.indexOf('<footer'), 'section between the sets and the footer');
+  assert.ok(at > body.indexOf('<div class="home-choices">') && at < body.indexOf('<footer'), 'section between the choices and the footer');
   assert.match(body, /<h2 class="ig-title">Follow along on Instagram<\/h2>/);
   assert.match(body, /<a class="ig-handle" href="https:\/\/www\.instagram\.com\/fromourhandtoyours" target="_blank" rel="noopener">@fromourhandtoyours<\/a>/);
   assert.deepEqual(tileIds(body), ALL.slice(0, 12));
@@ -227,28 +227,45 @@ function setsSnapshot(n: number) {
   const imageById = Object.fromEntries(items.map((_, i) => [`I${i}`, { id: `I${i}`, url: `https://img.test/I${i}.jpg` }]));
   return { schemaVersion: 2, version: 1, fetchedAt: Date.now(), items, categories: [], imageById };
 }
-const SEE_ALL = '<div class="ig-more sets-more"><a class="btn btn-primary btn-lg" href="/catalog">See all sets</a></div>';
+const BOOKING = 'https://calendly.com/example/15min';
+/** Each homepage choice link as [class, href, extra attributes, title, small line], in page order. */
+function choices(body: string): string[][] {
+  const group = body.match(/<div class="home-choices">([\s\S]*?)\n\s*<\/div>\s*<\/div>\s*<\/section>/)?.[1] ?? '';
+  return [...group.matchAll(/<a class="([^"]+)" href="([^"]+)"([^>]*)>\s*<span><b>([^<]+)<\/b><small>([^<]+)<\/small><\/span>\s*<span class="home-choice-arrow" aria-hidden="true">→<\/span>\s*<\/a>/g)]
+    .map((m) => m.slice(1));
+}
+const THREE = [
+  ['home-choice home-choice-primary', '/catalog', '', 'Fresh from our hand', 'Shop all our sets'],
+  ['home-choice', '/custom-order', '', 'Create your own set for any occasion', 'Design it with us'],
+  ['home-choice', '/subscriptions', '', 'Made For You, Monthly', 'A new set in your mailbox, every month'],
+];
 
-// Catches (#37): the See all sets button missing, shown twice, not a plain primary link to /catalog,
-// placed outside the product section (before the grid or after the Instagram section), or the grid
-// losing its 8 sets or its "More being made by hand soon." card around it.
-test('homepage with sets has one See all sets link to /catalog after the grid and before Instagram', async () => {
+// Catches (#38): a choice missing, out of order, with other text or address, the booking link not in a
+// new tab with noopener, the sets, their end card or #37's See all sets left on the homepage, or the
+// homepage still reading the catalog.
+test('homepage has the four choices in order, no sets, and reads no catalog', async () => {
   addFeed();
-  env.CACHE = memoryKv({ 'catalog:current': JSON.stringify(setsSnapshot(9)) });
+  const kv = memoryKv({ 'catalog:current': JSON.stringify(setsSnapshot(9)) });
+  const reads: string[] = [];
+  env.CACHE = { ...kv, get: (k: string, o?: { type?: string }) => { reads.push(k); return kv.get(k, o); } };
+  env.CONSULTATION_URL = BOOKING;
   const body = await page('/');
-  assert.equal(body.split('See all sets').length - 1, 1, 'one See all sets');
-  const at = body.indexOf(SEE_ALL);
-  const soon = body.indexOf('<span>More being made by hand soon.</span>');
-  assert.ok(soon > 0 && at > soon, 'after the grid');
-  assert.ok(at < body.indexOf('<section class="ig-section"'), 'before the Instagram section');
-  assert.match(body.slice(soon, at), /^<span>More being made by hand soon\.<\/span>\s*<\/div>\s*<\/div>\s*$/, 'right after the grid closes');
-  assert.match(body.slice(at + SEE_ALL.length), /^\s*<\/div>\s*<\/section>/, 'inside the product section');
-  assert.equal(body.match(/<article class="product-card"/g)?.length, 8, 'grid keeps 8 sets');
+  assert.deepEqual(choices(body), [...THREE,
+    ['home-choice', BOOKING, ' target="_blank" rel="noopener"', 'Get a free consultation', '15 minutes by video']]);
+  assert.ok(body.indexOf('<div class="home-choices">') < body.indexOf('<section class="ig-section"'), 'Instagram after the choices');
+  assert.doesNotMatch(body, /product-card|See all sets|More being made by hand soon\.|Our shop is being prepared|—/);
+  assert.deepEqual(reads.filter((k) => k.startsWith('catalog:')), [], 'GET / read the catalog');
 });
 
-// Catches (#37): the button shown under the "Our shop is being prepared" text when there are no sets.
-test('homepage with no sets has no See all sets link', async () => {
-  const body = await page('/');
-  assert.match(body, /Our shop is being prepared/);
-  assert.doesNotMatch(body, /See all sets/);
+// Catches (#38): the consultation choice shown, or left empty, with no booking address set.
+test('with no consultation address the homepage has the first three choices only', async () => {
+  assert.deepEqual(choices(await page('/')), THREE);
+});
+
+// Catches (#38): taking the sets off the homepage also taking them, or their end card, off /catalog.
+test('/catalog still lists every set and its end-of-grid card', async () => {
+  env.CACHE = memoryKv({ 'catalog:current': JSON.stringify(setsSnapshot(9)) });
+  const body = await page('/catalog');
+  assert.equal(body.match(/<article class="product-card"/g)?.length, 9, 'all 9 sets');
+  assert.match(body, /<div class="shop-soon-card">\s*<span>More being made by hand soon\.<\/span>\s*<\/div>\s*<\/div>/);
 });

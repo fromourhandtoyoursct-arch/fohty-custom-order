@@ -119,9 +119,12 @@ Background: #3d6b4f
 ### Homepage (/)
 - Hero: "Mix. Match. Make it uniquely yours." with "uniquely yours" in sage italic
 - Differentiator strip below hero (single line of text)
-- "Fresh from our hand →" button links to /catalog
-- Product grid from Square (NO hero placeholder image boxes above grid)
-- End-of-grid placeholder card: "More being made by hand soon."
+- Four large choice links under it, in this order, each with a title, a small line and an arrow (two columns from 781px, one at 780px and below):
+  1. "Fresh from our hand" / "Shop all our sets" to /catalog (filled deep sage, white text)
+  2. "Create your own set for any occasion" / "Design it with us" to /custom-order
+  3. "Made For You, Monthly" / "A new set in your mailbox, every month" to /subscriptions
+  4. "Get a free consultation" / "15 minutes by video" to the Calendly booking page (consultationUrl) in a new tab; left out while it gives no address
+- No sets on the homepage: no product grid and no "More being made by hand soon." card (those stay on /catalog and /search)
 
 ### Our Story (/about)
 - Label: "Our Story"

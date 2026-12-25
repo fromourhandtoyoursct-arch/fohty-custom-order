@@ -111,7 +111,7 @@ test('with a Calendly URL set, every page has Free Consultation after Custom Ord
     assert.ok(body.includes('<header class="header header-booking">'), `GET ${PAGES[i]} header lacks .header-booking`);
   });
   const [home, shop, custom, subs] = bodies;
-  // The homepage body does not change: its only /consultation links are the header and the menu.
+  // The homepage's only /consultation links are the header and the menu; its choice goes straight to the booking page (#38).
   assert.equal(home.split('href="/consultation"').length - 1, 2, 'GET / links to /consultation outside the nav');
   const line = at(shop, `<p class="hint"${LINE}`, 'GET /catalog');
   assert.ok(at(shop, '<div class="shop-filters">', 'GET /catalog') < line, 'GET /catalog: line above the filters');

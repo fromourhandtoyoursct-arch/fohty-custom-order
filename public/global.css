@@ -231,10 +231,10 @@ p { margin-bottom: 1em; }
 /* --- Hero --- */
 .hero {
   position: relative; overflow: hidden;
-  padding: 64px 0 120px;
+  padding: 72px 0 96px;
   background: linear-gradient(180deg, var(--cream) 0%, var(--cream-warm) 100%);
 }
-.hero-title { text-align: center; margin-bottom: 56px; }
+.hero-title { text-align: center; margin-bottom: 36px; }
 .hero h1 {
   font-family: var(--font-display); font-weight: 500;
   font-size: clamp(40px, 5.4vw, 76px);
@@ -261,18 +261,32 @@ p { margin-bottom: 1em; }
   font-style: normal; font-weight: 400;
   opacity: 1;
 }
-.hero-cta-row {
-  display: inline-flex; align-items: center; gap: 22px;
-  margin-top: 36px;
+/* The homepage's four choices under the tagline (#38, src/routes/home.tsx): two columns, one at 780px and below. */
+.home-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; max-width: 920px; margin: 0 auto; }
+.home-choice {
+  display: flex; justify-content: space-between; align-items: center; gap: 16px;
+  padding: 24px 28px;
+  background: var(--paper); border: 1px solid var(--border); border-radius: 12px;
+  color: var(--ink); text-decoration: none;
+  transition: border-color .2s ease, background .2s ease;
 }
-.hero-cta { position: relative; padding-right: 36px; border-radius: 8px; background: #96c8aa; color: #FFFFFF; }
-.hero-cta:hover { background: var(--sage-deep); color: #FFFFFF; }
-.hero-cta-arrow {
-  display: inline-block; margin-left: 12px;
-  transition: transform .2s ease;
-  font-family: var(--font-sans);
+.home-choice b { display: block; font-family: var(--font-display); font-weight: 500; font-size: 22px; line-height: 1.2; color: var(--ink); }
+.home-choice small { display: block; margin-top: 6px; font-size: 15px; color: var(--ink-2); }
+.home-choice-arrow { font-size: 22px; color: var(--sage-dark); transition: transform .2s ease; }
+.home-choice:hover, .home-choice:focus-visible { border-color: var(--sage-dark); }
+.home-choice:focus-visible { outline: 2px solid var(--sage-dark); outline-offset: 2px; }
+.home-choice:hover .home-choice-arrow, .home-choice:focus-visible .home-choice-arrow { transform: translateX(4px); }
+.home-choice-primary { background: var(--sage-deep); border-color: var(--sage-deep); }
+.home-choice-primary b, .home-choice-primary small, .home-choice-primary .home-choice-arrow { color: #fff; }
+.home-choice-primary:hover, .home-choice-primary:focus-visible { background: var(--sage-dark); border-color: var(--sage-dark); }
+@media (max-width: 780px) {
+  .hero { padding: 40px 0 56px; }
+  .hero-title { margin-bottom: 24px; }
+  .home-choices { grid-template-columns: 1fr; gap: 10px; }
+  .home-choice { padding: 16px 18px; }
+  .home-choice b { font-size: 19px; }
+  .home-choice small { font-size: 14px; margin-top: 3px; }
 }
-.hero-cta:hover .hero-cta-arrow { transform: translateX(4px); }
 .hero-strip {
   display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 18px;
 }
@@ -2719,7 +2733,6 @@ p { margin-bottom: 1em; }
   .hero-strip { grid-template-columns: 1fr; gap: 12px; }
   .hero-strip .ph:nth-child(2),
   .hero-strip .ph:nth-child(3) { transform: none; }
-  .hero-cta-row { flex-direction: column; gap: 18px; }
 }
 /* Phones: the header row must fit the screen. The nav is hidden here, so the
    brand takes the shrinkable column and its wordmark ends in an ellipsis.
@@ -2747,8 +2760,6 @@ p { margin-bottom: 1em; }
 .ig-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .ig-play { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45)); }
 .ig-more { margin-top: 32px; }
-/* The homepage "See all sets" row (#37, src/routes/home.tsx) reuses .ig-more's spacing; its section is not centered. */
-.sets-more { text-align: center; }
 @media (max-width: 700px) {
   .ig-title { font-size: 27px; }
   .ig-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }

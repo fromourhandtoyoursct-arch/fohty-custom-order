@@ -12,7 +12,6 @@ type App = { request: (path: string, init: RequestInit, env: object, ctx: object
 let catalog: App;
 let product: App;
 let sitemap: App;
-let home: App;
 let search: App;
 
 const variation = (id: string) => ({ id: `${id}-v`, itemId: id, name: 'Set', priceCents: 3500, currency: 'USD', ordinal: 0 });
@@ -46,7 +45,7 @@ const SNAPSHOT = {
 before(async () => {
   const out = await build({
     entryPoints: [
-      'src/routes/catalog.tsx', 'src/routes/product.tsx', 'src/routes/sitemap.ts', 'src/routes/home.tsx', 'src/routes/search.tsx',
+      'src/routes/catalog.tsx', 'src/routes/product.tsx', 'src/routes/sitemap.ts', 'src/routes/search.tsx',
     ],
     bundle: true, format: 'esm', platform: 'node', write: false, outdir: 'out', logLevel: 'silent',
   });
@@ -58,7 +57,6 @@ before(async () => {
   catalog = await load('catalog');
   product = await load('product');
   sitemap = await load('sitemap');
-  home = await load('home');
   search = await load('search');
 });
 
@@ -149,13 +147,13 @@ test('the Length filter uses the Square category; a set with no length shows onl
 // Bug (issue #10): the site showed every ecom-VISIBLE Square item, so the in-person
 // "Heather -Booth Merch Consult" was sold online as a nail set. The list has two ids and
 // spaces, as a hand-typed wrangler var can; the unset list must hide nothing.
-test('items on HIDDEN_ITEM_IDS are left out of the shop, homepage and search, and their page is not found', async () => {
+test('items on HIDDEN_ITEM_IDS are left out of the shop and search, and their page is not found', async () => {
   const hidden = { HIDDEN_ITEM_IDS: ' NOPE , CONSULT ' };
   const get = async (app: App, path: string, vars: object) => {
     const res = await request(app, path, vars);
     return { status: res.status, html: await res.text() };
   };
-  for (const [app, path] of [[catalog, '/'], [home, '/'], [search, '/?q=e']] as const) {
+  for (const [app, path] of [[catalog, '/'], [search, '/?q=e']] as const) {
     const on = await get(app, path, hidden);
     assert.equal(on.status, 200, `GET ${path} hidden`);
     assert.doesNotMatch(on.html, /Merch Consult/, `GET ${path} hidden`);

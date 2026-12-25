@@ -1,13 +1,20 @@
 import { Hono } from 'hono';
 import { html } from 'hono/html';
 import { Layout } from '../views/layout';
-import { ProductCard } from '../views/components/product-card';
 import { InstagramFeed } from '../views/components/instagram-feed';
-import { getCatalog } from '../lib/catalog';
+import { consultationUrl } from '../lib/consultation';
 import { visiblePosts } from '../lib/instagram';
 import type { Env, HonoVars } from '../types';
 
 const home = new Hono<{ Bindings: Env; Variables: HonoVars }>();
+
+/** One of the homepage's large choice links (#38): a title, a small line and an arrow; `external` opens a new tab. */
+function choice(href: string, title: string, line: string, primary = false, external = false) {
+  return html`<a class="home-choice${primary ? ' home-choice-primary' : ''}" href="${href}"${external ? html` target="_blank" rel="noopener"` : ''}>
+                <span><b>${title}</b><small>${line}</small></span>
+                <span class="home-choice-arrow" aria-hidden="true">→</span>
+              </a>`;
+}
 
 /** The first page of the Instagram section, or null for no section: no token, no visible posts, or a database error. */
 async function firstFeedPage(env: Env): Promise<Awaited<ReturnType<typeof visiblePosts>> | null> {
@@ -23,11 +30,8 @@ async function firstFeedPage(env: Env): Promise<Awaited<ReturnType<typeof visibl
 }
 
 home.get('/', async (c) => {
-  const [snap, feed] = await Promise.all([
-    getCatalog(c.env, { waitUntil: c.executionCtx.waitUntil.bind(c.executionCtx) }),
-    firstFeedPage(c.env),
-  ]);
-  const featured = snap.items.slice(0, 8);
+  const feed = await firstFeedPage(c.env);
+  const booking = consultationUrl(c.env);
 
   return c.html(
     Layout({
@@ -48,27 +52,13 @@ home.get('/', async (c) => {
                 <span class="sep" aria-hidden="true">|</span>
                 <span>Handcrafted by a Licensed Nail Tech</span>
               </div>
-              <div class="hero-cta-row">
-                <a class="btn btn-primary btn-lg hero-cta" href="/catalog">
-                  Fresh from our hand
-                  <span class="hero-cta-arrow" aria-hidden="true">→</span>
-                </a>
-              </div>
             </div>
-          </div>
-        </section>
-
-        <section class="section-y">
-          <div class="wrap">
-            ${featured.length === 0
-              ? html`<p class="empty-state">Our shop is being prepared. Please check back soon.</p>`
-              : html`<div class="cgrid">
-                  ${featured.map((it) => ProductCard({ item: it, snap }))}
-                  <div class="shop-soon-card">
-                    <span>More being made by hand soon.</span>
-                  </div>
-                </div>
-                <div class="ig-more sets-more"><a class="btn btn-primary btn-lg" href="/catalog">See all sets</a></div>`}
+            <div class="home-choices">
+              ${choice('/catalog', 'Fresh from our hand', 'Shop all our sets', true)}
+              ${choice('/custom-order', 'Create your own set for any occasion', 'Design it with us')}
+              ${choice('/subscriptions', 'Made For You, Monthly', 'A new set in your mailbox, every month')}
+              ${booking ? choice(booking, 'Get a free consultation', '15 minutes by video', false, true) : ''}
+            </div>
           </div>
         </section>
         ${feed ? InstagramFeed(feed) : ''}`,
