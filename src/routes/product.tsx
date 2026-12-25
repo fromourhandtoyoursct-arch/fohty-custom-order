@@ -1,10 +1,10 @@
 import { Hono } from 'hono';
 import { html } from 'hono/html';
-import { Layout } from '../views/layout';
+import { BRAND_NAME, Layout } from '../views/layout';
 import { getCatalog, getItemById, itemCategoryLabel, itemShapes, primaryImageUrl } from '../lib/catalog';
 import { formatMoneyCents } from '../lib/money';
 import { csrfToken } from '../lib/csrf';
-import type { Env, HonoVars } from '../types';
+import type { CatalogItem, Env, HonoVars } from '../types';
 
 const product = new Hono<{ Bindings: Env; Variables: HonoVars }>();
 
@@ -33,12 +33,21 @@ product.get('/:id', async (c) => {
 
   const categoryLabel = itemCategoryLabel(snap, item)?.toUpperCase();
   const shapeLabel = itemShapes(snap, item)[0];
+  const squareDescription = item.descriptionPlaintext ?? item.description;
+  const url = `${c.env.SITE_ORIGIN}${c.req.path}`;
+  // Every photo as an absolute address, first photo first: the share image and the Product images.
+  const photos = item.imageIds
+    .map((id) => snap.imageById[id]?.url)
+    .filter((u): u is string => !!u)
+    .map((u) => new URL(u, c.env.SITE_ORIGIN).href);
 
   return c.html(
     Layout({
       c,
       title: item.name,
-      description: item.descriptionPlaintext ?? item.description ?? `${item.name}: From Our Hand To Yours`,
+      description: squareDescription ?? `${item.name}: ${BRAND_NAME}`,
+      image: photos[0],
+      jsonLd: productJsonLd(item, photos, url, squareDescription),
       children: html`
         <section style="padding-bottom: 64px;">
           <div class="wrap">
@@ -154,6 +163,31 @@ product.get('/:id', async (c) => {
     })
   );
 });
+
+/**
+ * The page's schema.org Product: one Offer per variation at its Square price and currency. Every
+ * set the page shows offers Add to Bag, so each Offer is InStock. Description only when Square
+ * has one; no rating, review or product identifier.
+ */
+function productJsonLd(item: CatalogItem, photos: string[], url: string, description: string | undefined) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: item.name,
+    ...(photos.length > 0 ? { image: photos } : {}),
+    url,
+    ...(description ? { description } : {}),
+    brand: { '@type': 'Brand', name: BRAND_NAME },
+    offers: item.variations.map((v) => ({
+      '@type': 'Offer',
+      price: (v.priceCents / 100).toFixed(2),
+      priceCurrency: v.currency,
+      availability: 'https://schema.org/InStock',
+      itemCondition: 'https://schema.org/NewCondition',
+      url,
+    })),
+  };
+}
 
 function escapeAttr(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');

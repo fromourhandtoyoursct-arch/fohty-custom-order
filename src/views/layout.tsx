@@ -1,4 +1,4 @@
-import { html } from 'hono/html';
+import { html, raw } from 'hono/html';
 import type { Context } from 'hono';
 import { consultationUrl } from '../lib/consultation';
 import { csrfToken } from '../lib/csrf';
@@ -12,7 +12,29 @@ interface LayoutProps {
   canonical?: string;
   /** Utility pages (sign-in, bag, search, account): ask search engines not to index the page. */
   noindex?: boolean;
+  /** The share image (og:image), an absolute address; else the 512px logo from SITE_ORIGIN. */
+  image?: string;
+  /** Structured data for search engines, written as one application/ld+json block. */
+  jsonLd?: object;
   children: any;
+}
+
+/** The shop's name in structured data: the Product brand and the Organization name. */
+export const BRAND_NAME = 'From Our Hand To Yours';
+
+/** The 512px logo's absolute address: the default share image and the Organization logo. */
+export function logoUrl(siteOrigin: string): string {
+  return `${siteOrigin}/assets/logo-512.png`;
+}
+
+/**
+ * `data` as a <script type="application/ld+json"> data block. Every `<` is written as the JSON
+ * escape for U+003C, so a value with `</script>` in it cannot close the tag; the JSON still parses
+ * to the same value. A data block is not run, so the CSP's script-src does not apply to it.
+ */
+export function jsonLdScript(data: object) {
+  const json = JSON.stringify(data).replace(/</g, '\\u003c');
+  return raw(`<script type="application/ld+json">${json}</script>`);
 }
 
 /**
@@ -43,12 +65,15 @@ export const BRAND_HEAD = html`<meta name="theme-color" content="#96c8aa">
 /** The studio's live Instagram page: the footer and the closed-site notice. */
 export const INSTAGRAM_URL = 'https://www.instagram.com/fromourhandtoyours';
 
+/** The studio's Facebook page: the footer and the homepage's Organization data. */
+export const FACEBOOK_URL = 'http://facebook.com/Fromourhandtoyours';
+
 /** True when `path` is the link's page or a page under it (/custom-order/thanks for /custom-order). */
 function isCurrent(path: string, href: string): boolean {
   return path === href || path.startsWith(`${href}/`);
 }
 
-export function Layout({ c, title, description, canonical, noindex, children }: LayoutProps) {
+export function Layout({ c, title, description, canonical, noindex, image, jsonLd, children }: LayoutProps) {
   const env = c.env;
   const pageTitle = title === env.EMAIL_FROM_NAME ? title : `${title} · ${env.EMAIL_FROM_NAME}`;
   const desc = description ?? 'Hand-crafted press-on nail sets. From Our Hand To Yours.';
@@ -73,6 +98,9 @@ export function Layout({ c, title, description, canonical, noindex, children }: 
   <meta property="og:description" content="${desc}">
   <meta property="og:type" content="website">
   <meta property="og:url" content="${canon}">
+  <meta property="og:image" content="${image ?? logoUrl(env.SITE_ORIGIN)}">
+  <meta name="twitter:card" content="summary_large_image">
+  ${jsonLd ? jsonLdScript(jsonLd) : ''}
   <meta name="csrf-token" content="${token}">
   ${BRAND_HEAD}
 </head>
@@ -193,7 +221,7 @@ export function Layout({ c, title, description, canonical, noindex, children }: 
             <circle cx="17.5" cy="6.5" r="0.6" fill="currentColor" stroke="none"></circle>
           </svg>
         </a>
-        <a class="footer-icon" href="http://facebook.com/Fromourhandtoyours" target="_blank" rel="noopener" aria-label="Facebook">
+        <a class="footer-icon" href="${FACEBOOK_URL}" target="_blank" rel="noopener" aria-label="Facebook">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
             <path d="M13.5 21v-7.5h2.5l.4-3h-2.9V8.6c0-.87.24-1.46 1.5-1.46h1.6V4.5c-.78-.08-1.56-.12-2.34-.12-2.32 0-3.92 1.42-3.92 4.02V10.5H8v3h2.34V21h3.16Z"></path>
           </svg>

@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { html } from 'hono/html';
-import { Layout } from '../views/layout';
+import { BRAND_NAME, FACEBOOK_URL, INSTAGRAM_URL, Layout, logoUrl } from '../views/layout';
 import { InstagramFeed } from '../views/components/instagram-feed';
 import { consultationUrl } from '../lib/consultation';
 import { visiblePosts } from '../lib/instagram';
@@ -38,6 +38,14 @@ home.get('/', async (c) => {
       c,
       title: c.env.EMAIL_FROM_NAME,
       description: 'Hand-crafted press-on nail sets. Made in small batches by us.',
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@type': 'Organization',
+        name: BRAND_NAME,
+        url: c.env.SITE_ORIGIN,
+        logo: logoUrl(c.env.SITE_ORIGIN),
+        sameAs: [INSTAGRAM_URL, FACEBOOK_URL],
+      },
       children: html`
         <section class="hero">
           <div class="wrap">
