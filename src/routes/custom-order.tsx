@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { html } from 'hono/html';
 import { Layout } from '../views/layout';
 import { csrfToken } from '../lib/csrf';
+import { consultationLine } from '../lib/consultation';
 import { consume } from '../lib/rate-limit';
 import { escapeHtml, sendEmail } from '../lib/email';
 import { buyerEmailHtml, P_STYLE, SIGN_OFF_TEXT } from '../lib/buyer-emails';
@@ -66,6 +67,7 @@ customOrder.get('/', requireAuth, async (c) => {
             <h2 class="co-form-head">Design Your Custom Set</h2>
             <p class="co-form-sub">Tell us what you're dreaming up and request a quote. We'll reply within 1 to 2 business days with a price for your set. No payment is taken here.</p>
             <p class="co-form-sub">${TURNAROUND_LINE}</p>
+            ${consultationLine(c.env, 'co-form-sub')}
 
             ${error
               ? html`<div class="alert alert-error">${errorMessage(error)}</div>`

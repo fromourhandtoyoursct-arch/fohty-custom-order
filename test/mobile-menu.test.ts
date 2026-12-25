@@ -1,4 +1,4 @@
-// Issue #11: under 980px public/global.css hides the header nav, and the header had no
+// Issue #11: under 980px (1240px with .header-booking, #35) public/global.css hides the header nav, and the header had no
 // button that opened its four links, so phones and tablets could not reach Our Story,
 // Shop, Made For You Monthly or Custom Order. The layout is rendered with a stub context;
 // the menu runs the real public/js/site.js against stub elements.
@@ -37,11 +37,15 @@ test('every page has a Menu button and a menu with the four nav links, the curre
   assert.deepEqual([...desktop.matchAll(/<a href="([^"]+)">([^<]+)<\/a>/g)].map((m) => [m[1], m[2]]), LINKS, 'GET /catalog');
 });
 
-test('the menu button is shown only under 980px', () => {
+// Bug (#35): with a fifth entry the nav needs about 1180px, so a 980px breakpoint let it overlap;
+// and the four-entry header must not lose its links between 980px and 1240px.
+test('the menu button is shown under 980px, or under 1240px when the header has .header-booking', () => {
   // No layout engine runs in this test, so the stylesheet rules are checked as text.
   const css = readFileSync('public/global.css', 'utf8');
   assert.match(css, /\n\.header-utils \.header-menu-btn \{ display: none; \}/);
   assert.match(css, /@media \(max-width: 980px\) \{\n  \.header-nav \{ display: none; \}\n  \.header-utils \.header-menu-btn \{ display: inline-flex; \}/);
+  assert.match(css, /@media \(max-width: 1240px\) \{\n  \.header-booking \.header-nav \{ display: none; \}\n  \.header-booking \.header-utils \.header-menu-btn \{ display: inline-flex; \}\n\}/);
+  assert.doesNotMatch(css, /@media \(max-width: 1240px\) \{\n  \.header-nav/, 'the 1240px rule hides the four-entry nav');
 });
 
 function el() {

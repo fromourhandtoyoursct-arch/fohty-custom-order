@@ -162,11 +162,12 @@ p { margin-bottom: 1em; }
 .header-utils button, .header-utils a { color: var(--ink-2); display: inline-flex; align-items: center; gap: 8px; }
 .header-utils button:hover, .header-utils a:hover { color: var(--ink); }
 .header-search-btn { padding: 0; }
-/* Menu button: shown only under 980px, where .header-nav is hidden (see Mobile breakpoints). */
+/* Menu button: shown only under 980px (1240px with .header-booking), where .header-nav is hidden (see Mobile breakpoints). */
 .header-menu-btn { padding: 0; }
 .header-utils .header-menu-btn { display: none; }
+/* nowrap: from 510px to 540px "Bag ·" broke onto two lines, making the header taller. */
 .cart-pill {
-  display: inline-flex; align-items: center; gap: 8px;
+  display: inline-flex; align-items: center; gap: 8px; white-space: nowrap;
   padding: 7px 12px; border: 1px solid var(--ink); border-radius: 999px;
   font-size: 12px; letter-spacing: 0.04em;
 }
@@ -2136,7 +2137,7 @@ p { margin-bottom: 1em; }
 .drawer-checkout-form { flex: 1; }
 .drawer-checkout-form button { width: 100%; }
 
-/* --- Menu drawer (under 980px): the header nav's four links in a .drawer panel --- */
+/* --- Menu drawer (under 980px, or 1240px with .header-booking):the header nav's links in a .drawer panel --- */
 .menu-links { display: flex; flex-direction: column; padding: 8px 24px; }
 .menu-links a {
   padding: 16px 0; border-bottom: 1px solid var(--hair);
@@ -2701,6 +2702,11 @@ p { margin-bottom: 1em; }
 .adm-ig-caption { color: var(--ink); margin-bottom: 6px; overflow-wrap: anywhere; }
 
 /* --- Mobile breakpoints --- */
+/* .header-booking (five nav entries, with Free Consultation) needs about 1180px of header (measured in Chrome): under 1240px the menu button takes their place. */
+@media (max-width: 1240px) {
+  .header-booking .header-nav { display: none; }
+  .header-booking .header-utils .header-menu-btn { display: inline-flex; }
+}
 @media (max-width: 980px) {
   .header-nav { display: none; }
   .header-utils .header-menu-btn { display: inline-flex; }

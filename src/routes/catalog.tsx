@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { html } from 'hono/html';
 import { Layout } from '../views/layout';
 import { ProductCard } from '../views/components/product-card';
+import { consultationLine } from '../lib/consultation';
 import { HIDDEN_FILTER_SHAPES, SHOP_LENGTHS, SHOP_SHAPES, getCatalog, getCategoryById, isHiddenCategory, itemLengths, itemShapes, itemsInCategory } from '../lib/catalog';
 import type { Env, HonoVars } from '../types';
 
@@ -80,6 +81,7 @@ catalog.get('/', async (c) => {
               ${filterPills('Length', LENGTHS, 'length', length, baseForLength)}
               ${filterPills('Shape', FILTER_SHAPES, 'shape', shape, baseForShape)}
             </div>
+            ${consultationLine(c.env, 'hint')}
 
             ${filtered.length === 0
               ? html`<div class="empty-state-card">

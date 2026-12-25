@@ -151,7 +151,7 @@
     if (e.key === 'Escape' && drawer && !drawer.hidden) closeDrawer();
   });
 
-  // ---------- Menu (under 980px, where the header nav is hidden) ----------
+  // ---------- Menu (under 980px, or 1240px with .header-booking, where the header nav is hidden) ----------
   const menu = $('[data-menu]');
   const menuScrim = $('[data-menu-scrim]');
   const menuBtn = $('[data-menu-open]');

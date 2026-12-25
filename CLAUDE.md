@@ -83,7 +83,7 @@ All text on dark/sage backgrounds (footer, gift section, custom order hero) shou
 ## SITE STRUCTURE
 
 ### Navigation (top, every page)
-Logo + "From Our Hand To Yours" | Our Story | Shop | Made For You, Monthly | Custom Order | Search | Account | Bag
+Logo + "From Our Hand To Yours" | Our Story | Shop | Made For You, Monthly | Custom Order | Free Consultation (only while CONSULTATION_URL is an https://calendly.com/ address) | Search | Account | Bag
 
 ### Pages
 1. **/** — Homepage

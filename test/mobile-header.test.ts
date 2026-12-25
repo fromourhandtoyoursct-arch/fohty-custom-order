@@ -29,6 +29,11 @@ test('at phone widths the brand column shrinks and its wordmark truncates or hid
   assert.match(mediaBlock('max-width: 360px'), /\.brand-text \{ display: none; \}/);
 });
 
+// Bug (#35): from 510px to 540px "Bag ·" wrapped onto two lines, so the header was not one line.
+test('the Bag pill never wraps its label', () => {
+  assert.match(css, /\n\.cart-pill \{\n  display: inline-flex;[^}]*white-space: nowrap;/);
+});
+
 // Bug: hiding the "Bag" word must leave the count: the label and the count are separate spans.
 test('the Bag pill keeps its count outside the label that phones hide', async () => {
   const c = { env: { EMAIL_FROM_NAME: 'FOHTY', SITE_ORIGIN: 'https://example.test' }, req: { path: '/' }, get: () => undefined };

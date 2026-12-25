@@ -1,5 +1,6 @@
 import { html } from 'hono/html';
 import type { Context } from 'hono';
+import { consultationUrl } from '../lib/consultation';
 import { csrfToken } from '../lib/csrf';
 import { versionLabel } from '../lib/version';
 import type { Env, HonoVars } from '../types';
@@ -12,12 +13,17 @@ interface LayoutProps {
   children: any;
 }
 
-/** The four primary links: the desktop header nav and the menu shown under 980px. */
+/**
+ * The primary links: the desktop header nav and the menu shown under 980px. A `booking`
+ * entry shows only while consultationUrl gives a booking page (else /consultation is 404);
+ * the header then has .header-booking, which moves the menu to under 1240px.
+ */
 const NAV_LINKS = [
   { href: '/about', label: 'Our Story' },
   { href: '/catalog', label: 'Shop' },
   { href: '/subscriptions', label: 'Made For You, Monthly' },
   { href: '/custom-order', label: 'Custom Order' },
+  { href: '/consultation', label: 'Free Consultation', booking: true },
 ];
 
 /** The brand fonts (Playfair Display, Jost, JetBrains Mono). */
@@ -49,6 +55,8 @@ export function Layout({ c, title, description, canonical, children }: LayoutPro
   const signedIn = !!c.get('user_id');
   const token = csrfToken(c);
   const version = versionLabel(env.CF_VERSION_METADATA);
+  const booking = !!consultationUrl(env);
+  const navLinks = NAV_LINKS.filter((l) => booking || !l.booking);
 
   return html`<!DOCTYPE html>
 <html lang="en">
@@ -66,14 +74,14 @@ export function Layout({ c, title, description, canonical, children }: LayoutPro
   ${BRAND_HEAD}
 </head>
 <body>
-  <header class="header">
+  <header class="${booking ? 'header header-booking' : 'header'}">
     <div class="header-inner">
       <a class="brand" href="/" aria-label="From Our Hand To Yours">
         <img class="brand-logo" src="/assets/logo-256.png" alt="" width="44" height="44">
         <span class="brand-text">From Our Hand To Yours</span>
       </a>
       <nav class="header-nav" aria-label="Primary">
-        ${NAV_LINKS.map((l) => html`<a href="${l.href}">${l.label}</a>`)}
+        ${navLinks.map((l) => html`<a href="${l.href}">${l.label}</a>`)}
       </nav>
       <div class="header-utils">
         <button type="button" class="header-menu-btn" data-menu-open aria-label="Menu" aria-expanded="false" aria-controls="site-menu" title="Menu">
@@ -130,7 +138,7 @@ export function Layout({ c, title, description, canonical, children }: LayoutPro
       </button>
     </div>
     <div class="menu-links">
-      ${NAV_LINKS.map((l) => (isCurrent(path, l.href)
+      ${navLinks.map((l) => (isCurrent(path, l.href)
         ? html`<a href="${l.href}" class="active" aria-current="page">${l.label}</a>`
         : html`<a href="${l.href}">${l.label}</a>`))}
     </div>

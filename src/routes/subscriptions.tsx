@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { html } from 'hono/html';
 import { Layout } from '../views/layout';
 import { csrfToken } from '../lib/csrf';
+import { consultationLine } from '../lib/consultation';
 import { listSubscriptionPlans } from '../lib/subscriptions';
 import { squareFetch } from '../lib/square';
 import { ensureUserHasSquareCustomer } from '../lib/customers';
@@ -147,6 +148,7 @@ subs.get('/', async (c) => {
                 ${applyStep('4', 'Style & Go', "You're ready to go. To extend wear, dry your hands well after washing, wear gloves for cleaning, and apply cuticle oil daily around (not under) the press-on. With glue, expect 4+ weeks of wear; with adhesive tabs, around 2 weeks.")}
               </div>
               <p class="subs-info-note">A free prep kit (file, cuticle pusher, alcohol pad, adhesive tabs) ships with every order so you have everything you need to apply your nails like a pro.</p>
+              ${consultationLine(c.env, 'subs-info-note')}
             </div>
 
             <div class="subs-info" id="shipping">
