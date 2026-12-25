@@ -2,12 +2,14 @@ import { Hono } from 'hono';
 import { html } from 'hono/html';
 import { Layout } from '../views/layout';
 import { ProductCard } from '../views/components/product-card';
-import { SHOP_LENGTHS, SHOP_SHAPES, getCatalog, getCategoryById, isHiddenCategory, itemLengths, itemShapes, itemsInCategory } from '../lib/catalog';
+import { HIDDEN_FILTER_SHAPES, SHOP_LENGTHS, SHOP_SHAPES, getCatalog, getCategoryById, isHiddenCategory, itemLengths, itemShapes, itemsInCategory } from '../lib/catalog';
 import type { Env, HonoVars } from '../types';
 
 const catalog = new Hono<{ Bindings: Env; Variables: HonoVars }>();
 
 const LENGTHS = ['All', ...SHOP_LENGTHS];
+/** The Shape row's buttons: every shop shape but those hidden from the filter row. */
+const FILTER_SHAPES = SHOP_SHAPES.filter((s) => !HIDDEN_FILTER_SHAPES.includes(s));
 
 /** True when no filter is set, or the item's values (from itemShapes/itemLengths) include the one asked for. */
 function filterHas(values: string[], term: string): boolean {
@@ -76,7 +78,7 @@ catalog.get('/', async (c) => {
 
             <div class="shop-filters">
               ${filterPills('Length', LENGTHS, 'length', length, baseForLength)}
-              ${filterPills('Shape', SHOP_SHAPES,'shape', shape, baseForShape)}
+              ${filterPills('Shape', FILTER_SHAPES, 'shape', shape, baseForShape)}
             </div>
 
             ${filtered.length === 0

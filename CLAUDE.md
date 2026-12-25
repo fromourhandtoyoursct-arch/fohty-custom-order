@@ -134,7 +134,7 @@ Background: #3d6b4f
 - Heading: "Choose the set that is uniquely you." — no subtext
 - Two-row filter system:
   - Row 1 "Length:" — All, Short, Medium, Long
-  - Row 2 "Shape:" — Almond, Coffin, Oval, Round, Square, Squoval, Stiletto, Holiday
+  - Row 2 "Shape:" — Almond, Coffin, Oval, Square, Holiday (Round, Squoval and Stiletto are hidden for now: `HIDDEN_FILTER_SHAPES` in `src/lib/catalog.ts`)
 - Active pill: sage background, white text
 - Inactive pill: transparent, sage border and text
 - Filters must be functional (filter by Square product tags/categories)

@@ -296,8 +296,17 @@ export function primaryImageUrl(snap: CatalogSnapshot, item: CatalogItem): strin
   return null;
 }
 
-/** The shop's Shape filter options, in the order a product's shape is looked for. */
+/**
+ * Every shape a set can have, in the order a set's shape is looked for. The Shape
+ * filter row shows these minus HIDDEN_FILTER_SHAPES.
+ */
 export const SHOP_SHAPES = ['Almond', 'Coffin', 'Oval', 'Round', 'Square', 'Squoval', 'Stiletto', 'Holiday'];
+/**
+ * Shapes left out of the shop's Shape filter row (issue #31): the owner hid them for
+ * now, as no set has them. A set still gets these shapes, and ?shape= still filters by
+ * them. Removing a name here brings its button back.
+ */
+export const HIDDEN_FILTER_SHAPES = ['Round', 'Squoval', 'Stiletto'];
 /** The shop's Length filter options. */
 export const SHOP_LENGTHS = ['Short', 'Medium', 'Long'];
 /** The shape a product page shows when Square has no shape for the item. */

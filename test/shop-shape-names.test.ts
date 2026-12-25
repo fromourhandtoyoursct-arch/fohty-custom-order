@@ -20,6 +20,12 @@ const SNAP = {
   ],
 } as unknown as CatalogSnapshot;
 
+// Bug this catches (issue #31): hiding Round from the Shape row by dropping it from
+// SHOP_SHAPES, which would make a Round set show the Almond default.
+test('a name with "Round" is still a Round set though its filter button is hidden', () => {
+  assert.deepEqual(itemShapes(SNAP, item('Blush Chrome Round')), ['Round']);
+});
+
 // Bug: SHOP_SHAPES had no Oval, so Oval sets fell to the Almond default.
 test('a name with "Oval" is an Oval set, not Almond', () => {
   assert.deepEqual(itemShapes(SNAP, item('White & Gold Petals Oval')), ['Oval']);

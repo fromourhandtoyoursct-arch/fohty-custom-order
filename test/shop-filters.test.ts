@@ -82,6 +82,15 @@ async function listed(path: string): Promise<string[]> {
   return ['Blue Denim w Cherries', 'Pink Coffin Holiday Set', 'Gold Sparkle'].filter((n) => html.includes(n));
 }
 
+// Bug (issue #31): the Shape row had Round, Squoval and Stiletto buttons that show no sets.
+test('the Shape row has Almond, Coffin, Oval, Square and Holiday, in order, and no Round, Squoval or Stiletto', async () => {
+  const html = await page(catalog, '/');
+  const row = html.match(/shop-filter-label">Shape:<\/span>([\s\S]*?)<\/div>/);
+  assert.ok(row, 'GET /catalog: no Shape row');
+  const buttons = [...row[1].matchAll(/class="shop-pill[^"]*">([^<]+)</g)].map((m) => m[1]);
+  assert.deepEqual(buttons, ['Almond', 'Coffin', 'Oval', 'Square', 'Holiday']);
+});
+
 // Bug: the gallery's 80px thumbnail column held the main image when a product had one photo.
 test('a one-photo product page drops the thumbnail column; two photos keep it', async () => {
   const one = await page(product, '/BLUE');
