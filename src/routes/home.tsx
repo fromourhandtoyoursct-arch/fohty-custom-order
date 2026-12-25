@@ -67,7 +67,8 @@ home.get('/', async (c) => {
                   <div class="shop-soon-card">
                     <span>More being made by hand soon.</span>
                   </div>
-                </div>`}
+                </div>
+                <div class="ig-more sets-more"><a class="btn btn-primary btn-lg" href="/catalog">See all sets</a></div>`}
           </div>
         </section>
         ${feed ? InstagramFeed(feed) : ''}`,

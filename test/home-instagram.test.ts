@@ -1,6 +1,7 @@
 // The homepage "Follow along on Instagram" section and its Show more route (#33,
 // src/routes/home.tsx, src/views/components/instagram-feed.tsx, src/lib/instagram.ts
-// visiblePosts) and public/js/instagram.js. Runs through the Worker over the in-memory D1.
+// visiblePosts) and public/js/instagram.js, and the See all sets button above it (#37).
+// Runs through the Worker over the in-memory D1.
 // Imports the loader hooks first, so it also runs alone with `node --test`.
 import '../scripts/ts-hooks.mjs';
 import { test, beforeEach } from 'node:test';
@@ -214,4 +215,40 @@ test('with a database error the homepage answers 200 without the section and log
   t.mock.method(console, 'error', (...a: unknown[]) => { errors.push(a.map(String).join(' ')); });
   assert.doesNotMatch(await page('/'), /ig-section|Follow along on Instagram/);
   assert.deepEqual(errors, ['home.instagram.failed D1_ERROR: no such table: instagram_posts']);
+});
+
+/** A catalog snapshot of `n` single-variation sets, each with one photo. */
+function setsSnapshot(n: number) {
+  const items = Array.from({ length: n }, (_, i) => ({
+    id: `S${i}`, name: `Set ${i}`, imageIds: [`I${i}`], categoryIds: [],
+    variations: [{ id: `S${i}-v`, itemId: `S${i}`, name: 'Set', priceCents: 3500, currency: 'USD', ordinal: 0 }],
+    isArchived: false, updatedAt: '2026-12-01T00:00:00Z', ecomVisible: true,
+  }));
+  const imageById = Object.fromEntries(items.map((_, i) => [`I${i}`, { id: `I${i}`, url: `https://img.test/I${i}.jpg` }]));
+  return { schemaVersion: 2, version: 1, fetchedAt: Date.now(), items, categories: [], imageById };
+}
+const SEE_ALL = '<div class="ig-more sets-more"><a class="btn btn-primary btn-lg" href="/catalog">See all sets</a></div>';
+
+// Catches (#37): the See all sets button missing, shown twice, not a plain primary link to /catalog,
+// placed outside the product section (before the grid or after the Instagram section), or the grid
+// losing its 8 sets or its "More being made by hand soon." card around it.
+test('homepage with sets has one See all sets link to /catalog after the grid and before Instagram', async () => {
+  addFeed();
+  env.CACHE = memoryKv({ 'catalog:current': JSON.stringify(setsSnapshot(9)) });
+  const body = await page('/');
+  assert.equal(body.split('See all sets').length - 1, 1, 'one See all sets');
+  const at = body.indexOf(SEE_ALL);
+  const soon = body.indexOf('<span>More being made by hand soon.</span>');
+  assert.ok(soon > 0 && at > soon, 'after the grid');
+  assert.ok(at < body.indexOf('<section class="ig-section"'), 'before the Instagram section');
+  assert.match(body.slice(soon, at), /^<span>More being made by hand soon\.<\/span>\s*<\/div>\s*<\/div>\s*$/, 'right after the grid closes');
+  assert.match(body.slice(at + SEE_ALL.length), /^\s*<\/div>\s*<\/section>/, 'inside the product section');
+  assert.equal(body.match(/<article class="product-card"/g)?.length, 8, 'grid keeps 8 sets');
+});
+
+// Catches (#37): the button shown under the "Our shop is being prepared" text when there are no sets.
+test('homepage with no sets has no See all sets link', async () => {
+  const body = await page('/');
+  assert.match(body, /Our shop is being prepared/);
+  assert.doesNotMatch(body, /See all sets/);
 });
