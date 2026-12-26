@@ -10,8 +10,8 @@
  * until two days after its date, when it ends 'failed' and the studio is told to send it by hand.
  * Once a recipient email is sent, the buyer gets their "has received your gift" note (src/lib/buyer-emails.ts).
  *
- * Gift a Set (#24): the site makes one Square digital gift card for the amount paid
- * (`ensureGiftCard`) at payment, and the recipient email carries its number. A card
+ * Gift a Set (#24) and Gift a Subscription (#54): the site makes one Square digital gift card for the amount paid
+ * (`ensureGiftCard`) at payment, and the recipient email (`giftCardEmail`) carries its number. A card
  * Square refuses is tried again at delivery under the same retry rule; with no card,
  * no recipient email goes out and the studio is told.
  *
@@ -44,7 +44,7 @@ interface GiftRow {
   gift_message: string;
   amount_cents: number;
   gift_kind: string | null;
-  /** The Square gift card of a Gift a Set; gan is set only once the card is activated. */
+  /** The Square gift card of a Gift a Set or Subscription; gan is set only once the card is activated. */
   gift_card_id: string | null;
   gan: string | null;
 }
@@ -142,8 +142,8 @@ export async function sendGiftForOrder(env: Env, orderId: string, now: Date): Pr
     sender_name: senderName, gift_message: giftMessage, amount_cents: amount, gift_kind: kind,
     gift_card_id: null, gan: null,
   };
-  // A dated Gift a Set gets its card now, so a card Square refuses is known before its date.
-  const cardMissing = scheduled && kind === 'gift_set'
+  // A dated Gift a Set or Subscription gets its card now, so a card Square refuses is known before its date.
+  const cardMissing = scheduled && kind !== 'gift_order'
     && await ensureGiftCard(env, row, order).then(() => false, async (err: unknown) => {
       await sendCardFailedEmail(env, row, err, `No recipient email goes out until it is made: the daily gift run tries again on ${deliverOn}.`);
       return true;
@@ -212,16 +212,14 @@ const RETRY_DAYS = 2;
  * Send the recipient email and record the outcome on the row. On failure the row goes
  * back to 'scheduled' so the next daily cron run tries again ('retry'), until RETRY_DAYS
  * after its date, when it ends 'failed' and is not tried again. An undated gift gets
- * `today` as its date so the cron's `deliver_on <= today` selects it. A Gift a Set with no
+ * `today` as its date so the cron's `deliver_on <= today` selects it. A Gift a Set or Subscription with no
  * gift card yet tries to make it first; with none made, no email is tried, the row takes the
  * same retry rule and the studio is told. A gift order makes no card; a recipient of one on the
  * suppression list gets nothing, and its row ends 'suppressed', so no run tries it again.
  */
 async function deliverGift(env: Env, row: GiftRow, today: string, order?: SquareOrder): Promise<Delivery> {
   let mail: { subject: string; html: string; text?: string };
-  if (row.gift_kind === 'gift_subscription') {
-    mail = { subject: giftSubject(row), html: giftEmailHtml(row) };
-  } else if (row.gift_kind === 'gift_order') {
+  if (row.gift_kind === 'gift_order') {
     const suppressed = await env.DB.prepare(`SELECT 1 FROM suppression_list WHERE email = ? LIMIT 1`).bind(row.recipient_email).first();
     if (suppressed) {
       await env.DB.prepare(`UPDATE gift_card_activations SET status = 'suppressed' WHERE square_order_id = ?`).bind(row.square_order_id).run();
@@ -266,7 +264,7 @@ async function markForRetry(env: Env, row: GiftRow, today: string): Promise<'ret
 }
 
 /**
- * The Gift a Set's Square gift card number: made once per order and stored on its row.
+ * The Gift a Set's or Subscription's Square gift card number: made once per order and stored on its row.
  * A row with a gan never calls Square. Otherwise: create the DIGITAL card (gift_card_id
  * stored at once, so a later try reads that card back instead of creating another),
  * ACTIVATE it for the amount paid unless Square already shows it ACTIVE, then store the
@@ -330,7 +328,7 @@ async function ensureGiftCard(env: Env, row: GiftRow, order?: SquareOrder): Prom
   }
 }
 
-/** The studio's word that a Gift a Set's gift card could not be made, so no recipient email went out. */
+/** The studio's word that a Gift a Set's or Subscription's gift card could not be made, so no recipient email went out. */
 async function sendCardFailedEmail(env: Env, row: GiftRow, err: unknown, note: string): Promise<void> {
   const error = err instanceof Error ? err.message : String(err);
   await sendEmail(env, {
@@ -378,8 +376,9 @@ function giftOrderEmail(row: GiftRow): { subject: string; html: string; text: st
 }
 
 /**
- * The Gift a Set recipient email, in the owner's approved words of 2026-12-24 (#24): the only
- * variable parts are the names, the amount, the message and the gift card number. No other sentence.
+ * The Gift a Set and Gift a Subscription recipient email, in the owner's approved words of 2026-12-24 (#24,
+ * and #54 for a subscription): the only variable parts are the names, the amount, the message and the gift
+ * card number. No other sentence.
  */
 function giftCardEmail(row: GiftRow, gan: string): { subject: string; html: string; text: string } {
   const amount = formatMoneyCents(row.amount_cents).replace(/\.00$/, '');
@@ -390,27 +389,4 @@ function giftCardEmail(row: GiftRow, gan: string): { subject: string; html: stri
     `Your gift card number: ${gan}`,
   ];
   return recipientMail(`${row.sender_name} sent you a From Our Hand To Yours gift card`, lines);
-}
-
-function giftSubject(row: GiftRow): string {
-  return `${row.sender_name ? `${row.sender_name} sent you a gift` : 'A gift just for you'} from From Our Hand To Yours`;
-}
-
-/** The Gift a Subscription recipient email (a Gift a Set gets giftCardEmail). */
-function giftEmailHtml(row: GiftRow): string {
-  const giftLabel = 'a subscription to From Our Hand To Yours';
-  const { recipient_name: recipientName, sender_name: senderName, gift_message: giftMessage, amount_cents: amount } = row;
-  return `<!DOCTYPE html><html><body style="font-family:Helvetica,Arial,sans-serif;color:#2c4a38;background:#F5F0E8;padding:40px;">
-    <table style="max-width:560px;margin:0 auto;background:#fefdfb;border-radius:12px;padding:32px;border:1px solid #b8d4c4;">
-      <tr><td>
-        <h1 style="font-family:Georgia,serif;font-size:24px;margin:0 0 16px;color:#2c4a38;">A gift just for you</h1>
-        ${recipientName ? `<p style="font-size:15px;">Hi ${escapeHtml(recipientName)},</p>` : ''}
-        <p style="font-size:15px;line-height:1.55;">${senderName ? `<strong>${escapeHtml(senderName)}</strong> sent you` : "You've been sent"} ${escapeHtml(giftLabel)}${amount ? `, valued at ${formatMoneyCents(amount)}` : ''}.</p>
-        ${giftMessage ? `<blockquote style="border-left:3px solid #96c8aa;padding:8px 14px;color:#5a7a68;font-style:italic;margin:18px 0;">${escapeHtml(giftMessage)}</blockquote>` : ''}
-        <p style="font-size:15px;line-height:1.55;margin-top:18px;">Reply to this email with your shape, length, and color preferences, and our licensed nail technician will get to work. We'll send tracking once your set ships.</p>
-        <hr style="border:none;border-top:1px solid #b8d4c4;margin:24px 0;">
-        <p style="font-size:13px;color:#8aa898;font-style:italic;">With love,<br>From Our Hand To Yours</p>
-      </td></tr>
-    </table>
-  </body></html>`;
 }

@@ -1,5 +1,5 @@
 // Gift a Set / Gift a Subscription emails on the chosen date (issue #8, D1) and the
-// Gift a Set's Square gift card and its email (#24): the payment step and the daily
+// Gift a Set's (#24) and Gift a Subscription's (#54) Square gift card and its email: the payment step and the daily
 // cron, called directly over the in-memory D1 (real migrations) with Square and
 // Resend stubbed and the clock passed in as `now`.
 // Imports the loader hooks first, so it also runs alone with `node --test`; the
@@ -60,7 +60,7 @@ before(() => {
     // 404, not 5xx: squareFetch retries 5xx with backoff.
     if (!metadata) return new Response('not stubbed', { status: 404 });
     return Response.json({ order: {
-      id, metadata, line_items: [{ base_price_money: { amount: 4000 } }],
+      id, metadata, line_items: [{ base_price_money: { amount: metadata.fothy_kind === 'gift_subscription' ? 12000 : 4000 } }],
       tenders: [{ type: 'CARD', payment_id: `PAY-${id}`, card_details: { card: { fingerprint: `sq-1-FP-${id}` } } }],
     } });
   }) as typeof fetch;
@@ -240,16 +240,63 @@ test('a dated Gift a Set whose card Square refuses at payment: studio told, Gift
   assert.ok(toRecipient()[0].text?.includes(`Your gift card number: ${GAN}`));
 });
 
-// Bug this guards (#24 item 5): the gift card change leaking into Gift a Subscription.
-test('a paid Gift a Subscription keeps its email and makes no gift card', async () => {
-  giftOrder('O-sub', '', { fothy_kind: 'gift_subscription' });
+// Bug (#54): a paid Gift a Subscription made no Square gift card and sent the old email asking the
+// recipient to "Reply to this email with your shape", with no number to redeem.
+test('a paid undated Gift a Subscription: one card for 12000 cents, one email in the approved words; a replayed webhook adds nothing', async () => {
+  giftOrder('O-sub', '', { fothy_kind: 'gift_subscription', gift_sender_name: 'Dee', gift_recipient_name: 'Pat', gift_message: 'Treat yourself' });
   await sendGiftForOrder(env, 'O-sub', PAID);
-  assert.equal(cardCalls.length, 0, 'a gift card call for a subscription');
-  assert.deepEqual(cardRow('O-sub'), { gift_card_id: null, gan: null, error: null });
+  assert.equal(creates().length, 1, 'no gift card created for the subscription');
+  assert.equal(activates().length, 1);
+  assert.deepEqual(activates()[0].body.gift_card_activity.activate_activity_details.amount_money, { amount: 12000, currency: 'USD' });
+  assert.deepEqual(cardRow('O-sub'), { gift_card_id: 'GC-1', gan: GAN, error: null });
   assert.equal(toRecipient().length, 1);
-  assert.equal(toRecipient()[0].subject, 'Sam sent you a gift from From Our Hand To Yours');
-  assert.ok(toRecipient()[0].html.includes('<strong>Sam</strong> sent you a subscription to From Our Hand To Yours, valued at $40.00.'), toRecipient()[0].html);
+  const mail = toRecipient()[0];
+  assert.equal(mail.subject, 'Dee sent you a From Our Hand To Yours gift card');
+  assert.deepEqual(mail.text?.split('\n\n'), [
+    'Hi Pat,', 'Dee sent you a $120 From Our Hand To Yours gift card.', 'Dee\'s message to you: "Treat yourself"',
+    `Your gift card number: ${GAN}`, 'With love,\nFrom Our Hand To Yours',
+  ]);
+  assert.ok(!(mail.html + mail.text).includes('Reply to this email with your shape'), 'the old subscription email came back');
   assert.equal(row('O-sub').status, 'active');
+
+  await sendGiftForOrder(env, 'O-sub', PAID);
+  assert.deepEqual(await sendDueGifts(env, new Date('2026-12-10T13:00:00Z')), { due: 0, sent: 0 });
+  assert.equal(cardCalls.length, 2, 'a repeated webhook or run called Square again');
+  assert.equal(toRecipient().length, 1, 'a repeated webhook or run sent a second email');
+});
+
+// Bug (#54): a dated Gift a Subscription got no card at payment and the old email on its date.
+test('a dated Gift a Subscription: card at payment, no email until the daily run on its date sends one, never twice', async () => {
+  giftOrder('O-subdated', '2026-12-12', { fothy_kind: 'gift_subscription' });
+  await sendGiftForOrder(env, 'O-subdated', PAID);
+  assert.equal(toRecipient().length, 0, 'recipient email sent before its date');
+  assert.deepEqual({ ...row('O-subdated') }, { status: 'scheduled', deliver_on: '2026-12-12' });
+  assert.equal(creates().length, 1, 'gift card not created at payment');
+  assert.equal(activates()[0].body.gift_card_activity.activate_activity_details.amount_money.amount, 12000);
+
+  assert.deepEqual(await sendDueGifts(env, new Date('2026-12-12T13:00:00Z')), { due: 1, sent: 1 });
+  assert.equal(toRecipient().length, 1);
+  assert.ok(toRecipient()[0].text?.includes('Sam sent you a $120 From Our Hand To Yours gift card.'), toRecipient()[0].text);
+  assert.ok(toRecipient()[0].text?.includes(`Your gift card number: ${GAN}`));
+  assert.ok(toRecipient()[0].text?.includes('Sam\'s message to you: "Enjoy"'));
+
+  assert.deepEqual(await sendDueGifts(env, new Date('2026-12-12T13:05:00Z')), { due: 0, sent: 0 });
+  await sendGiftForOrder(env, 'O-subdated', PAID);
+  assert.equal(toRecipient().length, 1, 'sent twice');
+  assert.equal(cardCalls.length, 2, 'a second gift card call');
+});
+
+// Bug (#54): a Gift a Subscription whose card Square refuses must not email the recipient a gift with no number.
+test('a Gift a Subscription whose card Square refuses: studio told, no email, the next run makes it and sends', async () => {
+  giftOrder('O-subrefuse', '', { fothy_kind: 'gift_subscription' });
+  squareRefuses = 'create';
+  await sendGiftForOrder(env, 'O-subrefuse', PAID);
+  assertCardRefused('O-subrefuse');
+
+  squareRefuses = '';
+  assert.deepEqual(await sendDueGifts(env, new Date('2026-12-10T13:00:00Z')), { due: 1, sent: 1 });
+  assert.equal(toRecipient().length, 1);
+  assert.ok(toRecipient()[0].text?.includes(`Your gift card number: ${GAN}`));
 });
 
 // Bug this guards: scheduling every dated gift would hold a past-dated (or undated) gift forever.
