@@ -261,7 +261,7 @@ p { margin-bottom: 1em; }
   font-style: normal; font-weight: 400;
   opacity: 1;
 }
-/* The homepage's four choices under the tagline (#38, src/routes/home.tsx): two columns, one at 780px and below. */
+/* The homepage's six choices under the tagline (#38, src/routes/home.tsx): two columns, one at 780px and below. */
 .home-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; max-width: 920px; margin: 0 auto; }
 .home-choice {
   display: flex; justify-content: space-between; align-items: center; gap: 16px;

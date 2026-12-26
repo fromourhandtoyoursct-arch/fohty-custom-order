@@ -155,13 +155,14 @@ test('/catalog ends with the Market Street Creatives note, also with no sets; a 
 });
 
 // Bug (#39 D3): the sitemap listed /gift-cards, which redirects, and left out /about; the exact
-// list also catches a fix that drops an existing entry or a set's /product/<id> address.
-test('the sitemap lists /about and every set, and no /gift-cards, and keeps its other entries', async () => {
+// list also catches a fix that drops an existing entry or a set's /product/<id> address, or
+// leaves out /petite-nails or /kids-nails (#44).
+test('the sitemap lists /about, the size group pages and every set, and no /gift-cards, and keeps its other entries', async () => {
   const res = await request(sitemap, '/sitemap.xml', { CONSULTATION_URL: 'https://calendly.com/example/15min' });
   assert.equal(res.status, 200, 'GET /sitemap.xml');
   const locs = [...(await res.text()).matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1].replace('https://example.test', ''));
   const expected = [
-    '/', '/catalog', '/subscriptions', '/about', '/custom-order', '/consultation',
+    '/', '/catalog', '/petite-nails', '/kids-nails', '/subscriptions', '/about', '/custom-order', '/consultation',
     ...SNAPSHOT.categories.filter((c) => c.id !== 'MSC').map((c) => `/catalog/${c.id}`),
     ...SNAPSHOT.items.map((it) => `/product/${it.id}`),
   ];

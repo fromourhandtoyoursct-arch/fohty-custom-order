@@ -1,6 +1,6 @@
 // The homepage "Follow along on Instagram" section and its Show more route (#33,
 // src/routes/home.tsx, src/views/components/instagram-feed.tsx, src/lib/instagram.ts
-// visiblePosts) and public/js/instagram.js, the four choices above it (#38) and /catalog keeping the sets.
+// visiblePosts) and public/js/instagram.js, the six choices above it (#38, #44) and /catalog keeping the sets.
 // Runs through the Worker over the in-memory D1.
 // Imports the loader hooks first, so it also runs alone with `node --test`.
 import '../scripts/ts-hooks.mjs';
@@ -234,32 +234,34 @@ function choices(body: string): string[][] {
   return [...group.matchAll(/<a class="([^"]+)" href="([^"]+)"([^>]*)>\s*<span><b>([^<]+)<\/b><small>([^<]+)<\/small><\/span>\s*<span class="home-choice-arrow" aria-hidden="true">→<\/span>\s*<\/a>/g)]
     .map((m) => m.slice(1));
 }
-const THREE = [
+const FIVE = [
   ['home-choice home-choice-primary', '/catalog', '', 'Fresh from our hand', 'Shop all our sets'],
   ['home-choice', '/custom-order', '', 'Create your own set for any occasion', 'Design it with us'],
   ['home-choice', '/subscriptions', '', 'Made For You, Monthly', 'A new set in your mailbox, every month'],
+  ['home-choice', '/petite-nails', '', 'Petite Nails', 'Sized for teens'],
+  ['home-choice', '/kids-nails', '', 'Kids Nails', 'Sized for pre-teens'],
 ];
 
-// Catches (#38): a choice missing, out of order, with other text or address, the booking link not in a
-// new tab with noopener, the sets, their end card or #37's See all sets left on the homepage, or the
-// homepage still reading the catalog.
-test('homepage has the four choices in order, no sets, and reads no catalog', async () => {
+// Catches (#38, #44): a choice missing, out of order (Petite and Kids not between Monthly and the
+// consultation), with other text or address, the booking link not in a new tab with noopener, the sets,
+// their end card or #37's See all sets left on the homepage, or the homepage still reading the catalog.
+test('homepage has the six choices in order, no sets, and reads no catalog', async () => {
   addFeed();
   const kv = memoryKv({ 'catalog:current': JSON.stringify(setsSnapshot(9)) });
   const reads: string[] = [];
   env.CACHE = { ...kv, get: (k: string, o?: { type?: string }) => { reads.push(k); return kv.get(k, o); } };
   env.CONSULTATION_URL = BOOKING;
   const body = await page('/');
-  assert.deepEqual(choices(body), [...THREE,
+  assert.deepEqual(choices(body), [...FIVE,
     ['home-choice', BOOKING, ' target="_blank" rel="noopener"', 'Get a free consultation', '15 minutes by video']]);
   assert.ok(body.indexOf('<div class="home-choices">') < body.indexOf('<section class="ig-section"'), 'Instagram after the choices');
   assert.doesNotMatch(body, /product-card|See all sets|More being made by hand soon\.|Our shop is being prepared|Market Street|—/);
   assert.deepEqual(reads.filter((k) => k.startsWith('catalog:')), [], 'GET / read the catalog');
 });
 
-// Catches (#38): the consultation choice shown, or left empty, with no booking address set.
-test('with no consultation address the homepage has the first three choices only', async () => {
-  assert.deepEqual(choices(await page('/')), THREE);
+// Catches (#38, #44): the consultation choice shown, or left empty, with no booking address set.
+test('with no consultation address the homepage has the first five choices only', async () => {
+  assert.deepEqual(choices(await page('/')), FIVE);
 });
 
 // Catches (#38): taking the sets off the homepage also taking them, or their end card, off /catalog.

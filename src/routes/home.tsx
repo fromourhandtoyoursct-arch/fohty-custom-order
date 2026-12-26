@@ -65,6 +65,8 @@ home.get('/', async (c) => {
               ${choice('/catalog', 'Fresh from our hand', 'Shop all our sets', true)}
               ${choice('/custom-order', 'Create your own set for any occasion', 'Design it with us')}
               ${choice('/subscriptions', 'Made For You, Monthly', 'A new set in your mailbox, every month')}
+              ${choice('/petite-nails', 'Petite Nails', 'Sized for teens')}
+              ${choice('/kids-nails', 'Kids Nails', 'Sized for pre-teens')}
               ${booking ? choice(booking, 'Get a free consultation', '15 minutes by video', false, true) : ''}
             </div>
           </div>

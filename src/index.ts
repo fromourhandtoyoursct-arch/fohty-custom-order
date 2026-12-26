@@ -31,6 +31,7 @@ import unlock from './routes/unlock';
 import sitemap from './routes/sitemap';
 import admin from './routes/admin';
 import consultation from './routes/consultation';
+import sizeGroups from './routes/size-groups';
 import type { Env, HonoVars } from './types';
 
 const app = new Hono<{ Bindings: Env; Variables: HonoVars }>();
@@ -60,6 +61,7 @@ app.route('/', webhooks);
 app.route('/', sitemap);
 app.route('/', about);
 app.route('/', consultation);
+app.route('/', sizeGroups);
 app.route('/', home);
 
 app.notFound((c) =>

@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { getCatalog, isHiddenCategory } from '../lib/catalog';
 import { consultationUrl } from '../lib/consultation';
+import { SIZE_GROUP_PAGES } from './size-groups';
 import type { Env, HonoVars } from '../types';
 
 const sitemap = new Hono<{ Bindings: Env; Variables: HonoVars }>();
@@ -11,6 +12,7 @@ sitemap.get('/sitemap.xml', async (c) => {
   const urls: string[] = [
     `${origin}/`,
     `${origin}/catalog`,
+    ...SIZE_GROUP_PAGES.map((p) => `${origin}${p.path}`),
     `${origin}/subscriptions`,
     `${origin}/about`,
     `${origin}/custom-order`,
