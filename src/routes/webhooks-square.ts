@@ -11,6 +11,7 @@ import { sendGiftForOrder } from '../lib/gift-delivery';
 import { markGiftPurchasePaid } from '../lib/gift-purchases';
 import { sendTrackingForOrder } from '../lib/tracking-email';
 import { sendTaxStateEmail } from '../lib/tax-state-email';
+import { sendStudioOrderEmail, takeReadySets } from '../lib/paid-set-orders';
 import { alertFirstName, sendStudioAlert, squareOrderUrl } from '../lib/alerts';
 import { squareFetch } from '../lib/square';
 import { listSubscriptionPlans } from '../lib/subscriptions';
@@ -183,6 +184,11 @@ async function handlePaymentEvent(env: Env, event: SquareWebhookEvent): Promise<
     // so Square retries it (and that retry sends the note) without holding back the recipient's gift.
     // A confirmed custom order (#26) shows Paid on /admin/orders first and its thank-you carries the
     // ship-by date; a failed save throws, so Square retries.
+    // A bag order's Ready to ship sets, switched off once in one step before the thank-you reads
+    // what was taken (src/lib/paid-set-orders.ts); a failed switch-off never fails the rest.
+    await takeReadySets(env, payment.order_id).catch((err) =>
+      safeLog('webhook.ready_sets.failed', { order_id: payment.order_id, error: err instanceof Error ? err.message : String(err) })
+    );
     const now = new Date();
     const customOrder = await markCustomOrderPaid(env.DB, payment.order_id, now);
     const thankYouError = await sendBuyerThankYou(env, { ...payment, order_id: payment.order_id }, now, customOrder)
@@ -217,9 +223,14 @@ async function handlePaymentEvent(env: Env, event: SquareWebhookEvent): Promise<
     // other side of CT from the state the tax used (src/lib/tax-state-email.ts). A failure is thrown
     // at the end, after the steps above, so Square retries it.
     const taxStateError = await sendTaxStateEmail(env, payment.order_id).then(() => null, (err: unknown) => err);
+    // The studio's "New paid order" email for a bag order, once; a failure is thrown at the end so
+    // Square retries it, and the thank-you's own claim sends the buyer no second email.
+    const studioOrderError = await sendStudioOrderEmail(env, payment.order_id, payment.buyer_email_address ?? '')
+      .then(() => null, (err: unknown) => err);
 
     if (thankYouError) throw thankYouError;
     if (taxStateError) throw taxStateError;
+    if (studioOrderError) throw studioOrderError;
   }
 }
 

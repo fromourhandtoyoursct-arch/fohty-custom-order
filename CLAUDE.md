@@ -238,6 +238,8 @@ Background: #3d6b4f
 - All timing words come from src/lib/shipping-timing.ts (product page, bag, checkout, set thank-you email, /subscriptions, style quiz). The whole order ships together:
   - Every set in the bag Ready to ship (switched on at /admin/sets, one of each): Standard "Ships in 2 to 3 business days, then delivered in 3 to 7 business days." Rush "Ships in 1 to 2 business days, priority delivery."
   - Any set made to order (no ready_sets row, or a ready set with a quantity over 1): Standard "Ships in 3 to 5 business days, then delivered in 3 to 7 business days." Rush "We make yours first. Ships in 1 to 2 business days, priority delivery."
+- A paid bag order switches off each Ready to ship set in it (one of each) at /admin/sets in one atomic step, once per order. A set another order took first is made to order for this one, and the buyer's thank-you uses the timing of what this order really took. A failed switch-off never fails the payment webhook. src/lib/paid-set-orders.ts
+- Every paid bag order sends STUDIO_EMAIL one "New paid order: <first set name>" email (plus "and N more"): each set with its quantity and "READY: pull this set" or "MAKE this set", the shipping method, the ship-to name and address (or a note that it is missing), the buyer's email, the total and the Square order reference. A failed send fails the webhook, so Square retries it; the retry sends the buyer no second email
 - Custom orders ship 3-5 business days after confirmed order
 - No page or email says "1 to 2 business days" for a standard set, or "next business day"
 - All orders receive tracking via email

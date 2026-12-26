@@ -95,7 +95,8 @@ async function paymentCompleted(orderId: string) {
   }, env);
 }
 
-const studioMails = () => mails.filter((m) => m.to.includes(STUDIO_EMAIL));
+// The tax emails only: a bag order also sends the studio its "New paid order" email (src/lib/paid-set-orders.ts).
+const studioMails = () => mails.filter((m) => m.to.includes(STUDIO_EMAIL) && m.subject.startsWith('Tax may need a correction'));
 
 // Bug: a bag taxed for CT and shipped to NY was never flagged. A repeated webhook (new event id) must not send a second.
 test('a CT-taxed bag shipped to NY emails the studio once, with the reference, both states and the correction note', async () => {

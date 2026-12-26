@@ -227,17 +227,19 @@ test('paid order webhook: one "Paid order" alert with total, first name, items a
   assert.equal(a.title, 'Paid order');
   assert.equal(a.message, '$54.98 from Ana. 2 items. Ref ORD1.');
   assert.equal(a.url, 'https://app.squareup.com/dashboard/orders/overview/ORD1');
-  assert.deepEqual(mails.map((m) => m.to), [['ana@example.test']]);
+  // The buyer's thank-you, then the studio's "New paid order" email (src/lib/paid-set-orders.ts).
+  assert.deepEqual(mails.map((m) => m.to), [['ana@example.test'], ['FromOurHandToYours.CT@gmail.com']]);
 });
 
 // Issue #9: catches the buyer's order confirmation subject carrying an em dash. Since #23
-// the buyer's thank-you (src/lib/buyer-emails.ts) is the one confirmation a set order gets.
+// the buyer's thank-you (src/lib/buyer-emails.ts) is the one confirmation a set order gets
+// (the studio's own "New paid order" email goes to the studio, src/lib/paid-set-orders.ts).
 test('paid order webhook: the order confirmation subject has no em dash', async () => {
   await call('webhooks-square', '/api/webhooks/square', hook('payment.updated', { payment: { id: 'PAY2', order_id: 'ORD1', status: 'COMPLETED' } }), {}, (sql) => {
     sql.exec(`INSERT INTO carts (id, email, subtotal_cents) VALUES ('cart1', 'ana@example.test', 4999)`);
     sql.exec(`INSERT INTO checkout_attempts (idempotency_key, cart_id, cart_version, square_order_id) VALUES ('k1', 'cart1', 1, 'ORD1')`);
   });
-  assert.deepEqual(mails.map((m) => m.subject), ['Thank you for your purchase']);
+  assert.deepEqual(mails.filter((m) => m.to.includes('ana@example.test')).map((m) => m.subject), ['Thank you for your purchase']);
 });
 
 // Bug (issue #47): a paid guest bag (no carts row, as no email was captured) got no

@@ -4,8 +4,8 @@
  *   - Gift a Set / Gift a Subscription (order metadata fothy_kind gift_set / gift_subscription):
  *     that the recipient's gift card email is coming (or its scheduled date), the gift and amount.
  *   - Set order (a shop cart checkout in checkout_attempts): the set names and the shipping
- *     timing for the chosen method (src/lib/shipping-timing.ts): the ready timing when every set
- *     is switched to Ready to ship in ready_sets, one of each, else the made-to-order timing.
+ *     timing for the chosen method (src/lib/shipping-timing.ts): the ready timing when this order
+ *     took every set off Ready to ship (src/lib/paid-set-orders.ts), one of each, else the made-to-order timing.
  *   - Custom order (order metadata fothy_kind custom_order, set on the pay link the studio makes
  *     on /admin/orders, src/lib/custom-orders.ts): a confirmed one gets #26's approved paid wording
  *     with its ship-by date; one paid through the older hand-made link, the 3 to 5 business days line.
@@ -19,11 +19,9 @@ import { alertFirstName } from './alerts';
 import { escapeAttr, escapeHtml, sendEmail } from './email';
 import { firstWord, parseDeliverOn } from './gift-delivery';
 import { formatMoneyCents } from './money';
-import { readySetIds } from './ready-sets';
+import { fetchSquareOrder, isBagOrder, orderCheckout, takenSetIds } from './paid-set-orders';
 import { safeLog } from './redact';
 import { bagAllReady, shippingTiming } from './shipping-timing';
-import { squareFetch, SquareApiError } from './square';
-import { QUIZ_CART_PREFIX } from './style-quiz-orders';
 import { easternDate } from './version';
 import type { PaidCustomOrder } from './custom-orders';
 import type { Env } from '../types';
@@ -75,24 +73,18 @@ export async function sendBuyerThankYou(env: Env, payment: PaidPayment, now: Dat
   const orderId = payment.order_id;
   // Only Square's 404 means there is no such order; any other failure throws, so the
   // webhook fails and Square's retry sends the thank-you.
-  const order = (await squareFetch<SquareOrderPayload>(env, `/v2/orders/${encodeURIComponent(orderId)}`).catch((err: unknown) => {
-    if (err instanceof SquareApiError && err.status === 404) return null;
-    throw err;
-  }))?.order;
+  const order = await fetchSquareOrder<NonNullable<SquareOrderPayload['order']>>(env, orderId);
   if (!order) {
     safeLog('buyer_email.skipped', { reason: 'order_not_found', order_id: orderId });
     return;
   }
   const meta = order.metadata ?? {};
-  const checkout = await env.DB.prepare(
-    `SELECT a.cart_id, c.email FROM checkout_attempts a LEFT JOIN carts c ON c.id = a.cart_id
-       WHERE a.square_order_id = ? LIMIT 1`
-  ).bind(orderId).first<{ cart_id: string; email: string | null }>();
+  const checkout = await orderCheckout(env.DB, orderId);
 
   let kind: BuyerEmailKind;
   if (meta['fothy_kind'] === 'gift_set' || meta['fothy_kind'] === 'gift_subscription') kind = 'gift';
   else if (meta['fothy_kind'] === 'custom_order') kind = 'custom';
-  else if (checkout && !checkout.cart_id.startsWith(QUIZ_CART_PREFIX)) kind = 'set';
+  else if (isBagOrder(meta, checkout)) kind = 'set';
   else return;
 
   // The payment's email, then the gift form's sender email (#21), then the shop cart's.
@@ -111,11 +103,12 @@ export async function sendBuyerThankYou(env: Env, payment: PaidPayment, now: Dat
 
   const deliverOn = kind === 'gift' ? parseDeliverOn((meta['gift_deliver_on'] ?? '').slice(0, 20)) : null;
   // Catalog lines are the sets; the shipping line has no catalog object. Each carries its item id
-  // from createCheckoutLink (src/lib/checkout.ts); a line without one is made to order.
+  // from createCheckoutLink (src/lib/checkout.ts); a line without one is made to order. Ready means
+  // this order took the set (src/lib/paid-set-orders.ts takeReadySets), not that it is still switched on.
   const setLines = (order.line_items ?? []).filter((l) => l.catalog_object_id);
   const allReady = kind === 'set' && bagAllReady(
     setLines.map((l) => ({ item_id: l.metadata?.['fothy_item_id'] ?? '', qty: Number(l.quantity) })),
-    await readySetIds(env.DB),
+    await takenSetIds(env.DB, orderId),
   );
   const content: ThankYouContent = {
     kind,
