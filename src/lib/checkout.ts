@@ -4,7 +4,8 @@
  * Flow:
  *   1. Force-fresh hydrate cart against Square Catalog.
  *   2. If any line unavailable: refuse with 409.
- *   3. Compute idempotency key = sha256(cart_id + cart_version + line_signature + shipping + gift details).
+ *   3. Compute idempotency key = sha256(cart_id + cart_version + line_signature + shipping + gift details
+ *      + buyer email + ship-to address).
  *   4. SELECT existing checkout_attempts row by idempotency_key; reuse url if status 'created'.
  *   5. Otherwise call Square CreatePaymentLink, insert row, set status.
  *   6. Return payment link URL for redirect.
@@ -43,13 +44,24 @@ export interface CreatePaymentLinkResponse {
   errors?: unknown;
 }
 
-export async function buildIdempotencyKey(cart: Cart, hydrated: HydratedCart, shippingMethod?: string, gift?: GiftDetails | null): Promise<string> {
-  // Stable hash over (cart_id, version, sorted lines incl. live unit price + currency, shipping method, gift).
+export async function buildIdempotencyKey(
+  cart: Cart,
+  hydrated: HydratedCart,
+  shippingMethod?: string,
+  gift?: GiftDetails | null,
+  buyerEmail?: string,
+  buyerAddress?: BuyerAddressInput
+): Promise<string> {
+  // Stable hash over (cart_id, version, sorted lines incl. live unit price + currency, shipping method,
+  // gift, buyer email, every ship-to address field).
   // Including price defends against reusing an old Payment Link if Square's price changed.
   // Including shipping method ensures a fresh payment link when the buyer changes shipping speed.
   // Including the gift details makes a gift edit a new attempt with its own frozen copy and
   // fothy_gift, instead of reusing a link made before the edit. Gift details live in D1, so
   // editing them does not bump cart.version.
+  // Including the email and address (#50) makes a corrected street, state or email a new link
+  // that carries the new values (and the new state's tax), instead of the first link prefilled
+  // with the old ones. The same details again still reuse the link.
   // Hex truncated to 40 chars to fit Square's reference_id constraint.
   const lineSig = hydrated.lines
     .map((l) => `${l.variation_id}:${l.qty}:${l.unit_price_cents}:${l.currency}`)
@@ -59,7 +71,17 @@ export async function buildIdempotencyKey(cart: Cart, hydrated: HydratedCart, sh
   const giftSig = gift
     ? `|g:${JSON.stringify([gift.sender_name, gift.recipient_name, gift.recipient_email, gift.deliver_on, gift.gift_message])}`
     : '';
-  return (await sha256Hex(`${cart.id}|v${cart.version}|${lineSig}${ship}${giftSig}`)).slice(0, 40);
+  const a = buyerAddress;
+  const buyerSig = `|b:${JSON.stringify([
+    buyerEmail ?? null,
+    a?.first_name ?? null,
+    a?.last_name ?? null,
+    a?.address_line_1 ?? null,
+    a?.locality ?? null,
+    a?.administrative_district_level_1 ?? null,
+    a?.postal_code ?? null,
+  ])}`;
+  return (await sha256Hex(`${cart.id}|v${cart.version}|${lineSig}${ship}${giftSig}${buyerSig}`)).slice(0, 40);
 }
 
 export interface CheckoutResult {
@@ -139,7 +161,7 @@ export async function createCheckoutLink(
 
   const shippingMethod = opts.shippingMethod === 'rush' ? 'rush' : 'standard';
   const gift = await loadCartGift(env.DB, cart.id);
-  const idempotencyKey = await buildIdempotencyKey(cart, hydrated, shippingMethod, gift);
+  const idempotencyKey = await buildIdempotencyKey(cart, hydrated, shippingMethod, gift, opts.buyerEmail, opts.buyerAddress);
   return createPaymentLink(env, {
     ...opts,
     shippingMethod,
