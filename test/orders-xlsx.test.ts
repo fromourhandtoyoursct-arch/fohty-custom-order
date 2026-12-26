@@ -65,7 +65,7 @@ function sheetRows(files: Map<string, string>): string[][] {
 }
 
 const brief = {
-  firstName: 'Olive', lastName: 'Old', email: 'olive@example.test', phone: '555-0100',
+  firstName: 'Olive', lastName: 'Old', email: 'olive@example.test', phone: '555-0100', state: 'NY',
   shape: 'Almond', length: 'Short', quantity: '2', deadline: '2026-12-20',
   styles: ['French Tip', 'Foil'], finishes: ['Matte'], uniformity: 'No, I want variety',
   fingers: { thumb: 'crystals', index: 'dots', middle: 'gold', ring: 'stripe', pinky: 'plain' },
@@ -84,7 +84,7 @@ function seed() {
 }
 
 const HEADER = [
-  'Status', 'Name', 'Email', 'Phone', 'Shape', 'Length', 'Quantity', 'Deadline', 'Styles', 'Finishes',
+  'Status', 'Name', 'Email', 'Phone', 'State we ship to', 'Shape', 'Length', 'Quantity', 'Deadline', 'Styles', 'Finishes',
   'Same on all fingers', 'Thumb', 'Index', 'Middle', 'Ring', 'Pinky', 'Dream design', 'Photos', 'Reference', 'Submitted',
 ];
 
@@ -118,18 +118,18 @@ test('orders.xlsx downloads one row per order, one column per field, by the stat
   const rows = sheetRows(files);
   assert.deepEqual(rows[0], HEADER);
   // Newest first, Spam hidden by the default filter; 'awaiting-review' shows as New.
-  assert.deepEqual(rows.slice(1).map((r) => [r[0], r[18]]), [['Done', 'FOTHY-CO-FULL'], ['New', 'FOTHY-CO-OLD']]);
+  assert.deepEqual(rows.slice(1).map((r) => [r[0], r[19]]), [['Done', 'FOTHY-CO-FULL'], ['New', 'FOTHY-CO-OLD']]);
   assert.deepEqual(rows[1], [
-    'Done', 'Olive Old', 'olive@example.test', '555-0100', 'Almond', 'Short', '2', '2026-12-20',
+    'Done', 'Olive Old', 'olive@example.test', '555-0100', 'NY', 'Almond', 'Short', '2', '2026-12-20',
     'French Tip, Foil', 'Matte', 'No, I want variety', 'crystals', 'dots', 'gold', 'stripe', 'plain',
     '=HYPERLINK("http://x.test") & <b>frost</b>', 'nails.png, idea.jpg', 'FOTHY-CO-FULL', 'Dec 6, 2025 12:46 AM EST',
   ]);
   // An order with every field blank keeps every column, each empty.
   assert.equal(rows[2].length, HEADER.length);
-  assert.ok(rows[2].slice(1, 18).every((v) => v === ''), `blank order row: ${JSON.stringify(rows[2])}`);
+  assert.ok(rows[2].slice(1, 19).every((v) => v === ''), `blank order row: ${JSON.stringify(rows[2])}`);
 
   const spam = sheetRows(unzip(new Uint8Array(await (await get('/admin/orders.xlsx?status=spam', { DB: db }, studio)).arrayBuffer())));
-  assert.deepEqual(spam.slice(1).map((r) => [r[0], r[1], r[18]]), [['Spam', 'http://spam.test', 'FOTHY-CO-SPAM']]);
+  assert.deepEqual(spam.slice(1).map((r) => [r[0], r[1], r[19]]), [['Spam', 'http://spam.test', 'FOTHY-CO-SPAM']]);
 
   const none = sheetRows(unzip(new Uint8Array(await (await get('/admin/orders.xlsx?status=in-progress', { DB: db }, studio)).arrayBuffer())));
   assert.deepEqual(none, [HEADER], 'a filter with no orders downloads the header row only');

@@ -104,12 +104,12 @@ async function signIn(email: string): Promise<string> {
 }
 
 /** The Confirm form as the order card submits it, with the CSRF cookie and field; no session when signed out. */
-async function confirm(session: string | null, price = '65.00', shipBy = '2099-01-15') {
+async function confirm(session: string | null, price = '65.00', shipBy = '2099-01-15', state = 'Connecticut') {
   const cookie = `__Host-csrf=fixedcsrftoken${session ? `; __Host-session=${session}` : ''}`;
   const res = await worker.fetch(new Request(`${ORIGIN}/admin/orders/FOTHY-CO-ABC/confirm`, {
     method: 'POST',
     headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ _csrf: 'fixedcsrftoken', price, ship_by: shipBy }).toString(),
+    body: new URLSearchParams({ _csrf: 'fixedcsrftoken', price, ship_by: shipBy, state }).toString(),
   }), env as never, ctx);
   return { status: res.status, body: await res.text() };
 }
@@ -152,6 +152,42 @@ test('the studio confirms an order: one tagged pay link and one confirmation ema
   assert.equal(row.payment_link_id, 'PL1');
   assert.equal(row.square_order_id, 'SQ-CUSTOM-1');
   assert.ok(typeof row.confirmed_at === 'number');
+  assert.equal(JSON.parse(briefJson()).state, 'CT', 'the brief keeps the confirmed state as its code');
+});
+
+const briefJson = () => (sql.prepare(`SELECT brief_json FROM custom_orders WHERE id = 'FOTHY-CO-ABC'`).get() as { brief_json: string }).brief_json;
+
+// Catches (#50): Confirm on an order with no ship-to state (the seeded brief has none) making a
+// pay link, sending the email or saving anything when the studio leaves the State box empty or bad.
+test('Confirm with no state, or one that is no state, is refused: no link, no email, nothing saved', async () => {
+  const studio = await signIn(STUDIO_EMAIL);
+  const before = { row: savedOrder(), brief: briefJson() };
+  for (const state of ['', 'Conn']) {
+    const r = await confirm(studio, '65.00', '2099-01-15', state);
+    assert.equal(r.status, 400, `state ${JSON.stringify(state)}`);
+    assert.ok(r.body.includes('Type the state we ship to, like CT or Connecticut. Nothing was confirmed or sent.'), r.body);
+  }
+  assert.equal(linkBodies.length, 0, 'no Square pay link');
+  assert.equal(mails.length, 0, 'no email');
+  assert.deepEqual({ row: savedOrder(), brief: briefJson() }, before);
+});
+
+// Catches (#50): a Square failure leaving the state the studio typed in the brief of an order not confirmed.
+test('a Square failure on Confirm puts the brief back without the typed state', async () => {
+  const studio = await signIn(STUDIO_EMAIL);
+  const before = briefJson();
+  const stubbed = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
+    String(input instanceof Request ? input.url : input).endsWith('/v2/online-checkout/payment-links')
+      ? new Response('{"errors":[{"code":"BAD_REQUEST"}]}', { status: 400 })
+      : stubbed(input, init)) as typeof fetch;
+  try {
+    assert.equal((await confirm(studio)).status, 502);
+  } finally {
+    globalThis.fetch = stubbed;
+  }
+  assert.equal(briefJson(), before);
+  assert.equal((savedOrder() as { status: string }).status, 'in-progress');
 });
 
 // Catches: a second press (or a double click) making a second Square link and a second email.

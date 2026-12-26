@@ -6,6 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { US_STATE_LOOKUP } from '../src/lib/us-states.ts';
+import { runPageScript } from './helpers/page-script.ts';
 
 const src = readFileSync(new URL('../public/js/custom-order.js', import.meta.url), 'utf8');
 // The size pills and checkbox live in their own script, which the page loads beside custom-order.js.
@@ -26,11 +28,17 @@ function el(extra: object = {}) {
   };
 }
 
-function load() {
+function load(withState = false) {
   const name = el();
+  // Step 1's State box and its message (#50), as the page has them, with the page's #us-states data.
+  const state = el({ dataset: { coState: '' }, classList: classes() });
+  const stateErr = el({ hidden: true });
+  const generalErr = el({ hidden: true });
+  const step1: Record<string, ReturnType<typeof el>> = { '[data-co-state-error]': stateErr, '[data-co-error]': generalErr };
   const panes = [1, 2, 3, 4].map((n) => el({
     dataset: { coPane: String(n) }, hidden: n !== 1,
-    querySelectorAll: (sel: string) => (n === 1 && sel === '[data-co-required]' ? [name] : []),
+    querySelector: (sel: string) => (n === 1 && withState ? step1[sel] ?? null : null),
+    querySelectorAll: (sel: string) => (n === 1 && sel === '[data-co-required]' ? (withState ? [name, state] : [name]) : []),
   }));
   const parts: Record<string, ReturnType<typeof el>> = {
     '[data-co-next]': el(), '[data-co-submit]': el({ hidden: true }),
@@ -43,11 +51,13 @@ function load() {
   const modes = [el({ value: 'all24', checked: true }), el({ value: 'known', checked: false })];
   const uniformity = ['Yes, uniform look', 'No, I want variety', 'Open to suggestions'].map((value) => el({ value, checked: false }));
   const lists: Record<string, unknown[]> = { '[data-co-pane]': panes, '[data-sz-mode]': modes, '[data-uniformity]': uniformity };
+  const lookup = { textContent: JSON.stringify(US_STATE_LOOKUP) };
   const document = {
     querySelector: (sel: string) => parts[sel] ?? null,
     querySelectorAll: (sel: string) => lists[sel] ?? [],
+    getElementById: (id: string) => (id === 'us-states' ? lookup : null),
   };
-  runInNewContext(src, { document });
+  runPageScript(src, { document });
   runInNewContext(sizesSrc, { document });
   const shown = () => panes.filter((p) => !p.hidden).map((p) => p.dataset.coPane);
   const buttons = () => ({
@@ -56,8 +66,34 @@ function load() {
   });
   const next = () => parts['[data-co-next]'].listeners.click({});
   const back = () => parts['[data-co-prev]'].listeners.click({});
-  return { name, shown, buttons, next, back, parts, modes, uniformity };
+  return { name, state, stateErr, generalErr, shown, buttons, next, back, parts, modes, uniformity };
 }
+
+/** A classList that keeps its classes, so a test can see the red border go on. */
+function classes() {
+  const set = new Set<string>();
+  return { toggle() {}, add: (c: string) => { set.add(c); }, remove: (c: string) => { set.delete(c); }, contains: (c: string) => set.has(c) };
+}
+
+// Catches (#50): Next on Step 1 passing a missing or unknown state, the state's own message not shown
+// (or the general one shown for it alone), or a full name not turned into its code before sending.
+test('Step 1 State: Next refuses an empty or unknown state with its message and puts the code in the box', () => {
+  const s = load(true);
+  s.name.value = 'Ana';
+  for (const typed of ['', 'Conn']) {
+    s.state.value = typed;
+    s.next();
+    assert.deepEqual(s.shown(), ['1'], `state ${JSON.stringify(typed)} stays on step 1`);
+    assert.equal(s.stateErr.hidden, false, 'the state message shows');
+    assert.equal(s.generalErr.hidden, true, 'the general message stays hidden when only the state is wrong');
+    assert.ok(s.state.classList.contains('co-err'), 'the State box is marked');
+  }
+  s.state.value = ' new  york ';
+  s.next();
+  assert.deepEqual(s.shown(), ['2']);
+  assert.equal(s.state.value, 'NY');
+  assert.equal(s.stateErr.hidden, true, 'the state message is cleared');
+});
 
 // Catches: "I know my sizes" not opening the size box (or leaving the 24-nails line), "Send me all 24"
 // not closing it, or the "different hands" checkbox not showing the right hand's row and the hand labels.

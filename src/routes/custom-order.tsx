@@ -12,6 +12,8 @@ import { STUDIO_EMAIL } from '../lib/admin';
 import { FINGERS, QUICK_PICKS, ensureCustomOrdersTable, fingerColor } from '../lib/custom-orders';
 import { accountSizes, readSizesForm, saveAccountSizes, sizePills, sizesLine } from '../lib/nail-sizes';
 import { sizeBox } from '../views/nail-sizes';
+import { STATE_ERROR, stateCode } from '../lib/us-states';
+import { stateLookupTag } from '../views/us-states';
 import { requireAuth, requireAuthFrom } from '../middleware/auth';
 import { MAX_PHOTOS, MAX_PHOTO_BYTES, MAX_TOTAL_BYTES, PHOTO_ACCEPT, PHOTO_HINT, attachmentName, pickPhotos, savePhotos } from '../lib/order-photos';
 import type { Env, HonoVars } from '../types';
@@ -139,6 +141,13 @@ customOrder.get('/', requireAuth, async (c) => {
                   <div class="co-fld">
                     <label for="co-phone">Phone</label>
                     <input id="co-phone" name="phone" type="tel" maxlength="40" placeholder="Optional">
+                  </div>
+                </div>
+                <div class="co-row">
+                  <div class="co-fld">
+                    <label for="co-state">State we ship to <span class="co-req">*</span></label>
+                    <input id="co-state" name="state" required maxlength="40" autocapitalize="characters" placeholder="CT" aria-describedby="co-state-err" data-co-required data-co-state>
+                    <p class="co-inline-error" id="co-state-err" data-co-state-error hidden>${STATE_ERROR}</p>
                   </div>
                 </div>
                 <p class="co-inline-error" data-co-error hidden>Please fill in the required fields marked above.</p>
@@ -274,6 +283,7 @@ customOrder.get('/', requireAuth, async (c) => {
               </div>
             </form>
             ${colorPicker()}
+            ${stateLookupTag()}
 
             <script src="/js/custom-order.js" defer></script>
             <script src="/js/nail-sizes.js" defer></script>
@@ -345,6 +355,7 @@ customOrder.post('/submit', requireAuthFrom('/custom-order'), async (c) => {
   const lastName = get('lastName');
   const email = get('email');
   const phone = get('phone');
+  const state = stateCode(get('state'));
   const shape = get('shape');
   const length = get('length');
   const quantity = get('quantity');
@@ -371,6 +382,9 @@ customOrder.post('/submit', requireAuthFrom('/custom-order'), async (c) => {
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
     return c.redirect('/custom-order?error=invalid_email', 303);
   }
+  if (state === null) {
+    return c.redirect('/custom-order?error=invalid_state#co-form', 303);
+  }
   // Bot check before anything is saved or emailed; #co-form lands on the inline alert.
   // Read whole: a token can be up to 2048 characters, past get()'s 2000 cut.
   if (!(await verifyTurnstile(c.env, String(form['cf-turnstile-response'] ?? ''), ip))) {
@@ -390,7 +404,7 @@ customOrder.post('/submit', requireAuthFrom('/custom-order'), async (c) => {
 
   // Persist the brief so it shows up in /account, under the signed-in account (requireAuth).
   // nailSizes is left out (undefined) when the question was not answered.
-  const brief = { firstName, lastName, email, phone, shape, length, nailSizes: nailSizes ?? undefined, quantity, deadline, styles, finishes, uniformity, fingers, fingerColors, dreamDesign, photoNames, attachedPhotos };
+  const brief = { firstName, lastName, email, phone, state, shape, length, nailSizes: nailSizes ?? undefined, quantity, deadline, styles, finishes, uniformity, fingers, fingerColors, dreamDesign, photoNames, attachedPhotos };
   try {
     await ensureCustomOrdersTable(c.env.DB);
     await c.env.DB.prepare(
@@ -407,7 +421,7 @@ customOrder.post('/submit', requireAuthFrom('/custom-order'), async (c) => {
   }
 
   const studioParams: StudioEmailParams = {
-    ref, firstName, lastName, email, phone,
+    ref, firstName, lastName, email, phone, state,
     shape, length, sizes: sizesLine(nailSizes), quantity, deadline,
     styles, finishes, uniformity, fingers, fingerColors, dreamDesign, photoNames, attachedPhotos,
     ordersPage: bucket ? `${c.env.SITE_ORIGIN}/admin/orders` : undefined,
@@ -454,6 +468,7 @@ function errorMessage(code: string): string {
   switch (code) {
     case 'missing_fields': return 'Please fill in your first name and email.';
     case 'invalid_email': return 'Please enter a valid email address.';
+    case 'invalid_state': return STATE_ERROR;
     case 'rate_limited': return 'Whoa, too many submissions. Please try again in an hour or email us directly at ' + STUDIO_EMAIL + '.';
     case 'bot_check': return 'We could not confirm this came from a person. Please complete the security check on the last step, then submit again.';
     default: return 'Something went wrong. Please try again.';
@@ -483,6 +498,8 @@ function esc(s: string): string {
 interface StudioEmailParams {
   ref: string;
   firstName: string; lastName: string; email: string; phone: string;
+  /** The 2-letter ship-to state (stateCode). */
+  state: string;
   shape: string; length: string; quantity: string; deadline: string;
   /** sizesLine of the answer: '' (no row) when the question was not answered. */
   sizes: string;
@@ -542,6 +559,7 @@ function buildStudioEmail(p: StudioEmailParams): string {
           ${row('Name', `${p.firstName} ${p.lastName}`)}
           ${row('Email', p.email)}
           ${row('Phone', p.phone)}
+          ${row('State we ship to', p.state)}
           ${row('Shape', p.shape)}
           ${row('Length', p.length)}
           ${row('Nail sizes', p.sizes)}

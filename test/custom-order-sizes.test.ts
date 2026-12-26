@@ -1,6 +1,7 @@
 // The nail size question on /custom-order (#40): the form shows it, the submit saves the sizes
 // on the order and on the account, and the studio email and /admin/orders show them. Also each
-// finger's color (#43): kept as #RRGGBB for "No, I want variety", shown with a swatch to the studio. The .tsx
+// finger's color (#43): kept as #RRGGBB for "No, I want variety", shown with a swatch to the studio. Also
+// Step 1's required ship-to State (#50): saved as its 2-letter code and shown to the studio. The .tsx
 // routes use extensionless imports Node cannot load, so they are bundled once with esbuild and
 // driven with app.request(), over the in-memory D1 (real migrations), as test/order-photos.test.ts does.
 import { test, before, after } from 'node:test';
@@ -75,7 +76,7 @@ async function call(app: App, path: string, init: RequestInit, e: object) {
 /** Posts the form as the page sends it, with the given extra fields. */
 function submit(app: App, db: D1Database, fields: Record<string, string>) {
   const body = new FormData();
-  for (const [k, v] of Object.entries({ firstName: 'Ana', email: BUYER, length: 'Short', ...fields })) body.append(k, v);
+  for (const [k, v] of Object.entries({ firstName: 'Ana', email: BUYER, state: 'CT', length: 'Short', ...fields })) body.append(k, v);
   return call(app, '/submit', { method: 'POST', body }, env(db));
 }
 
@@ -295,3 +296,46 @@ test('colors sent with "Yes, uniform look" are dropped', () =>
 // Catches: an order with no colors refused, or shown with a swatch (as an order saved before #43 must not be).
 test('"No, I want variety" with no colors still sends and shows the text alone', () =>
   assertSentWithoutColors({ uniformity: VARIETY }));
+
+// Catches (#50): Step 1 with no required "State we ship to" box or its helper message, the typed
+// name saved as typed (not the 2-letter code), or the state missing from the studio email,
+// /admin/orders and the Confirm form's prefilled box.
+test('Step 1 State: required with its message; "connecticut" is saved as CT and shown to the studio', async () => {
+  const { sql, db, studio } = setup();
+  const page = await (await call(customOrder, '/', {}, env(db))).text();
+  const step1 = page.slice(page.indexOf('data-co-pane="1"'), page.indexOf('data-co-pane="2"'));
+  assert.match(step1, /<label for="co-state">State we ship to <span class="co-req">\*<\/span><\/label>\s*<input id="co-state" name="state" required [^>]*data-co-required data-co-state>/);
+  assert.ok(step1.includes('<p class="co-inline-error" id="co-state-err" data-co-state-error hidden>Please enter your state, like CT or Connecticut.</p>'));
+  assert.ok(page.includes('<script type="application/json" id="us-states">'), 'the page carries the state lookup');
+  assert.ok(page.includes('<script src="/js/us-states.js" defer></script>'), 'the page loads the state reader custom-order.js calls');
+
+  const res = await submit(customOrder, db, { state: ' connecticut ' });
+  assert.equal(res.headers.get('location'), '/custom-order/thanks');
+  assert.equal(briefOf(sql).state, 'CT');
+  assert.equal(readBrief(briefSizes(sql)).state, 'CT');
+  assert.match(mailTo(STUDIO_EMAIL), /State we ship to<\/td><td[^>]*>CT<\/td>/);
+  const admin = await adminPage(db, studio);
+  assert.match(admin, /<dt>State we ship to<\/dt>\s*<dd>CT<\/dd>/);
+  assert.match(admin, /<input type="text" name="state" required maxlength="40" placeholder="CT" value="CT">/, 'the Confirm form has the state filled in');
+});
+
+// Catches (#50): a missing or unknown state (an old page, a script off) saved and emailed.
+test('Step 1 State: missing or "Conn" is refused with the state message and nothing is saved or sent', async () => {
+  const { sql, db } = setup();
+  for (const state of ['', 'Conn']) {
+    emails = [];
+    const res = await submit(customOrder, db, { state });
+    assert.equal(res.headers.get('location'), '/custom-order?error=invalid_state#co-form', `state ${JSON.stringify(state)}`);
+    assert.deepEqual(emails, [], `no email for state ${JSON.stringify(state)}`);
+  }
+  assert.equal(sql.prepare(`SELECT COUNT(*) AS n FROM custom_orders`).get()?.n, 0);
+  const page = await (await call(customOrder, '/?error=invalid_state', {}, env(db))).text();
+  assert.ok(page.includes('<div class="alert alert-error">Please enter your state, like CT or Connecticut.</div>'));
+});
+
+// Catches (#50): a saved brief with a bad state read back as a state (it would fill the Confirm box).
+test('readBrief gives the saved state code, and "" for none or a value that is no state', () => {
+  assert.equal(readBrief(JSON.stringify({ state: 'NY' })).state, 'NY');
+  assert.equal(readBrief(JSON.stringify({ state: 'XX' })).state, '');
+  assert.equal(readBrief('{}').state, '');
+});

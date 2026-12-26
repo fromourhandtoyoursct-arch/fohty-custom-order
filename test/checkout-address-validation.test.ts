@@ -12,6 +12,7 @@ import { Hono } from 'hono';
 import '../scripts/ts-hooks.mjs';
 import { memoryDb } from './helpers/memory-db.ts';
 import { signedIn } from './helpers/signed-in.ts';
+import { runPageScript } from './helpers/page-script.ts';
 
 // Imported after the hooks: a static import would resolve checkout.ts's extensionless imports first.
 const { SHIPPING_RUSH_CENTS } = await import('../src/lib/checkout.ts');
@@ -136,7 +137,7 @@ test('Continue on an empty address step marks each empty field red with its mess
     } as Record<string, unknown[]>)[s] ?? [],
     getElementById: (id: string) => (id === 'us-states' ? lookup : msgs[id] ?? null),
   };
-  runInNewContext(readFileSync(new URL('../public/js/checkout.js', import.meta.url), 'utf8'), {
+  runPageScript(readFileSync(new URL('../public/js/checkout.js', import.meta.url), 'utf8'), {
     document, window: { scrollTo() { scrolled++; } },
   });
 

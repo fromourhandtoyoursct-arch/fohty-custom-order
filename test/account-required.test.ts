@@ -90,7 +90,7 @@ function shop() {
   return { sql, visit };
 }
 
-const ORDER = { firstName: 'Ana', lastName: 'B', email: EMAIL, shape: 'Almond' };
+const ORDER = { firstName: 'Ana', lastName: 'B', email: EMAIL, state: 'CT', shape: 'Almond' };
 const QUIZ = {
   email: EMAIL, first: 'Ana', last: 'B', commitment: '3', shape: 'Almond', length: 'Short', type: 'solid', tone: 'neutral',
   colors: 'pinks', street: '12 Elm St', city: 'Hartford', state: 'CT', zip: '06103',

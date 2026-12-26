@@ -107,7 +107,7 @@ function adminApp(userId: number | undefined): App {
 }
 
 const png = (name: string, size = 4) => new File([new Uint8Array(size).fill(7)], name, { type: 'image/png' });
-const ORDER = { firstName: 'Ana', lastName: 'B', email: 'ana@example.test' };
+const ORDER = { firstName: 'Ana', lastName: 'B', email: 'ana@example.test', state: 'CT' };
 
 function submit(fields: Record<string, string>, files: File[] = []): RequestInit {
   const body = new FormData();
@@ -224,6 +224,7 @@ test('submit: IMG.HEIC as application/octet-stream is attached as .heic; notes.t
 
 // Catches #49: a studio email lost when Resend refuses the one with photos, a retry that
 // still carries them, or the saved brief still saying they were sent with the email.
+// Also catches #50: the retry's rewrite of the brief dropping the ship-to state.
 test('submit: a refused send with attachments is sent once more without them, and the order is saved', async () => {
   const { sql, db } = memoryDb();
   addUser(sql, ORDER.email);
@@ -238,7 +239,7 @@ test('submit: a refused send with attachments is sent once more without them, an
   assert.deepEqual(studio.map((e) => e.attachments?.length), [2, undefined]);
   assert.match(studio[1].html, /The photos could not be attached to this email/);
   assert.match(studio[1].html, /0 of 2 photos are attached/);
-  assert.deepEqual([briefOf(sql).photoNames, briefOf(sql).attachedPhotos], [['one.png', 'two.png'], []]);
+  assert.deepEqual([briefOf(sql).photoNames, briefOf(sql).attachedPhotos, briefOf(sql).state], [['one.png', 'two.png'], [], 'CT']);
 });
 
 /** A submit whose `lists` fields are sent once per value, as the browser sends checked checkboxes. */

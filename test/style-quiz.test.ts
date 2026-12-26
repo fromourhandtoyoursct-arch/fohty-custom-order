@@ -6,11 +6,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
-import { runInNewContext } from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { STUDIO_EMAIL } from '../src/lib/admin.ts';
 import { addUser, memoryDb } from './helpers/memory-db.ts';
 import { signedIn } from './helpers/signed-in.ts';
+import { runPageScript } from './helpers/page-script.ts';
 
 type App = { request: (path: string, init: RequestInit, env: object, ctx: object) => Promise<Response> };
 let quiz: App;
@@ -203,6 +203,7 @@ const quizSrc = readFileSync(new URL('../public/js/style-quiz.js', import.meta.u
  */
 function runQuiz(page: string, answers: [string, string][], globals: Record<string, unknown> = {}) {
   assert.ok(page.includes('<script src="/js/style-quiz.js" defer></script>'), 'the page does not load the quiz script');
+  assert.ok(page.includes('<script src="/js/us-states.js" defer></script>'), 'the page does not load the state reader');
   const json = (id: string) => {
     const m = page.match(new RegExp(`<script type="application/json" id="${id}">([^<]*)</script>`));
     assert.ok(m, `no #${id} in the page`);
@@ -228,7 +229,7 @@ function runQuiz(page: string, answers: [string, string][], globals: Record<stri
     querySelector: (sel: string) => (one[sel] ??= stub()),
     querySelectorAll: (sel: string) => lists[sel] ?? [],
   };
-  runInNewContext(quizSrc, { document, window: { scrollTo() {} }, ...globals });
+  runPageScript(quizSrc, { document, window: { scrollTo() {} }, ...globals });
   for (const p of picks) p.listeners.click();
   color.listeners.click();
   commit3.listeners.click();

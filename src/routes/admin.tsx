@@ -58,6 +58,7 @@ function orderFields(o: OrderRow): [string, string][] {
     ['Name', b.name],
     ['Email', b.email],
     ['Phone', b.phone],
+    ['State we ship to', b.state],
     ['Shape', b.shape],
     ['Length', b.length],
     ['Quantity', b.quantity],
@@ -98,6 +99,9 @@ function renderOrder(o: OrderRow, token: string, filter: string, saved: Map<stri
           </label>
           <label>Ship by
             <input type="date" name="ship_by" required>
+          </label>
+          <label>State we ship to
+            <input type="text" name="state" required maxlength="40" placeholder="CT" value="${b.state}">
           </label>
           <button type="submit" class="btn btn-secondary btn-sm">Confirm</button>
         </form>` : ''}
@@ -215,7 +219,7 @@ admin.post('/orders/:id/status', async (c) => {
 
 /**
  * POST /admin/orders/:id/confirm: the studio's Confirm on a New or In progress order, or one the
- * sweep closed unpaid, with its price and ship-by date (src/lib/custom-orders.ts confirmCustomOrder): makes the Square pay link
+ * sweep closed unpaid, with its price, ship-by date and ship-to state (src/lib/custom-orders.ts confirmCustomOrder): makes the Square pay link
  * and emails the buyer the confirmation, once per order. Anyone but the studio, or a missing
  * order, gets the plain 404; every other outcome says what was and was not done.
  */
@@ -223,8 +227,8 @@ admin.post('/orders/:id/confirm', async (c) => {
   const form = await c.req.parseBody();
   await ensureCustomOrdersTable(c.env.DB);
   const id = c.req.param('id');
-  const r = await confirmCustomOrder(c.env, c.get('user_id'), id,
-    typeof form.price === 'string' ? form.price : '', typeof form.ship_by === 'string' ? form.ship_by : '', new Date());
+  const text = (v: unknown) => (typeof v === 'string' ? v : '');
+  const r = await confirmCustomOrder(c.env, c.get('user_id'), id, text(form.price), text(form.ship_by), text(form.state), new Date());
   if (r.kind === 'not-found') return c.notFound();
   const page = (status: 200 | 400 | 409 | 502, body: ReturnType<typeof html>) => {
     c.header('Cache-Control', 'no-store');
@@ -240,6 +244,7 @@ admin.post('/orders/:id/confirm', async (c) => {
   switch (r.kind) {
     case 'bad-price': return page(400, html`<p class="adm-empty">Type the price in dollars, like 65 or 65.00. Nothing was confirmed or sent.</p>`);
     case 'bad-date': return page(400, html`<p class="adm-empty">Pick a ship-by date from today on. Nothing was confirmed or sent.</p>`);
+    case 'bad-state': return page(400, html`<p class="adm-empty">Type the state we ship to, like CT or Connecticut. Nothing was confirmed or sent.</p>`);
     case 'not-open': return page(409, html`<p class="adm-empty">This order was already confirmed, or is not New, In progress or closed unpaid, so it was not confirmed again. Nothing was sent.</p>`);
     case 'square-failed': return page(502, html`<p class="adm-empty">Square could not make the pay link. Nothing was confirmed or sent; try again.</p>`);
     case 'email-failed': return page(502, html`<p class="adm-empty">Confirmed and the pay link was made, but the email to ${r.email} did not send. Send the buyer this link:</p>${link(r.url)}`);

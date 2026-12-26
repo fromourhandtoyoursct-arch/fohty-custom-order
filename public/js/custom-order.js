@@ -37,6 +37,8 @@
     pane.querySelectorAll('.co-err').forEach(function (el) { el.classList.remove('co-err'); });
     var msg = pane.querySelector('[data-co-error]');
     if (msg) msg.hidden = true;
+    var stateMsg = pane.querySelector('[data-co-state-error]');
+    if (stateMsg) stateMsg.hidden = true;
   }
 
   function validateStep(n) {
@@ -44,8 +46,18 @@
     if (!pane) return true;
     clearErrors(pane);
     var bad = [];
+    var badState = false;
     pane.querySelectorAll('[data-co-required]').forEach(function (el) {
       var v = String(el.value || '').trim();
+      // The State box takes a code or a full name (usStateCode, public/js/us-states.js); the code goes in the box on Next.
+      if ('coState' in el.dataset) {
+        var code = usStateCode(v);
+        if (code) { el.value = code; return; }
+        el.classList.add('co-err');
+        bad.push(el);
+        badState = true;
+        return;
+      }
       var emailOk = el.type !== 'email' || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v);
       if (!v || !emailOk) {
         el.classList.add('co-err');
@@ -53,8 +65,11 @@
       }
     });
     if (bad.length) {
+      // The state's own message (the server's STATE_ERROR) beside its box; the general one for the rest.
+      var stateMsg = pane.querySelector('[data-co-state-error]');
+      if (stateMsg) stateMsg.hidden = !badState;
       var msg = pane.querySelector('[data-co-error]');
-      if (msg) msg.hidden = false;
+      if (msg) msg.hidden = bad.length === 1 && badState;
       bad[0].focus({ preventScroll: true });
       return false;
     }

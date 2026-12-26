@@ -115,7 +115,7 @@ function post(fields: Record<string, string>): RequestInit {
   for (const [k, v] of Object.entries(fields)) body.set(k, v);
   return { method: 'POST', body };
 }
-const ORDER = { firstName: 'Ana', lastName: 'B', email: 'ana@example.test' };
+const ORDER = { firstName: 'Ana', lastName: 'B', email: 'ana@example.test', state: 'CT' };
 const CONTACT = { name: 'Ana', email: 'ana@example.test', message: 'Hello' };
 
 // Catches: the widget missing from either form with a site key, or shown with none;

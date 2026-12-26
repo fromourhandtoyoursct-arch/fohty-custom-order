@@ -145,7 +145,7 @@ function oneAlert(): Record<string, string> {
   return a;
 }
 
-const ORDER = { firstName: 'Ana', lastName: 'Lopez', email: 'ana@example.test', phone: '5551234567', shape: 'Almond', length: 'Medium' };
+const ORDER = { firstName: 'Ana', lastName: 'Lopez', email: 'ana@example.test', phone: '5551234567', state: 'CT', shape: 'Almond', length: 'Medium' };
 
 // Catches: a quote request reaching only the inbox, or the alert replacing the two emails.
 test('quote request: one "Quote request" alert with name, ref, shape, length, and both emails', async () => {

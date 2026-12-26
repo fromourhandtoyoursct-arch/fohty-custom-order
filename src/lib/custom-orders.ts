@@ -6,6 +6,7 @@ import { parseDeliverOn } from './gift-delivery';
 import { formatMoneyCents } from './money';
 import { sizesLine } from './nail-sizes';
 import { SquareApiError, squareFetch } from './square';
+import { stateCode } from './us-states';
 import { easternDate, formatEastern } from './version';
 import type { Env } from '../types';
 
@@ -55,6 +56,8 @@ export function readBrief(json: string) {
     name: [text(raw.firstName), text(raw.lastName)].filter(Boolean).join(' '),
     email: text(raw.email),
     phone: text(raw.phone),
+    // The 2-letter ship-to state (#50); '' for an order saved before it, or a saved value that is no state.
+    state: stateCode(text(raw.state)) ?? '',
     shape: text(raw.shape),
     length: text(raw.length),
     // '' for an order sent before the size question (no answer), so it shows no size line.
@@ -116,6 +119,7 @@ export type ConfirmResult =
   | { kind: 'not-found' }
   | { kind: 'bad-price' }
   | { kind: 'bad-date' }
+  | { kind: 'bad-state' }
   | { kind: 'not-open' }
   | { kind: 'square-failed' }
   | { kind: 'email-failed'; url: string; email: string }
@@ -123,8 +127,10 @@ export type ConfirmResult =
 
 /**
  * The studio's Confirm on a New or In progress custom order, or one the sweep closed unpaid
- * (isConfirmable, which then gets a new link) (#26): saves the price and ship-by
- * date, makes the order's Square payment link and emails the buyer the approved confirmation.
+ * (isConfirmable, which then gets a new link) (#26): saves the price, ship-by
+ * date and ship-to state (into the brief, #50), makes the order's Square payment link and emails
+ * the buyer the approved confirmation. A state that stateCode does not read (none, as on an order
+ * sent before Step 1 asked for it) is bad-state: nothing saved, made or sent.
  * Not the studio, or no such order: not-found, nothing saved. The order is claimed (confirmed_at
  * set only where it, closed_at and the status are still the ones read) before Square is called,
  * so a second press, two at once, or a press after the status dropdown set it back to In progress
@@ -132,7 +138,7 @@ export type ConfirmResult =
  * email is reported with the link, which stays made.
  */
 export async function confirmCustomOrder(
-  env: Env, userId: number | null | undefined, id: string, priceText: string, shipByText: string, now: Date
+  env: Env, userId: number | null | undefined, id: string, priceText: string, shipByText: string, stateText: string, now: Date
 ): Promise<ConfirmResult> {
   if (!(await isStudioUser(env.DB, userId))) return { kind: 'not-found' };
   const order = await env.DB.prepare(
@@ -147,13 +153,17 @@ export async function confirmCustomOrder(
   if (cents === null) return { kind: 'bad-price' };
   const shipBy = parseDeliverOn(shipByText);
   if (shipBy === null || shipBy < easternDate(now)) return { kind: 'bad-date' };
+  const state = stateCode(stateText);
+  if (state === null) return { kind: 'bad-state' };
 
   const confirmedAt = Math.floor(now.getTime() / 1000);
   // A closed order is claimed by its closed_at, which the claim clears with its reminded_at.
+  // The brief keeps the state confirmed here; the old brief is put back if Square fails.
   const claim = await env.DB.prepare(
-    `UPDATE custom_orders SET status = 'confirmed', price_cents = ?, ship_by = ?, confirmed_at = ?, reminded_at = NULL, closed_at = NULL
+    `UPDATE custom_orders SET status = 'confirmed', price_cents = ?, ship_by = ?, confirmed_at = ?, reminded_at = NULL, closed_at = NULL,
+       brief_json = json_set(brief_json, '$.state', ?)
        WHERE id = ? AND status = ? AND confirmed_at IS ? AND closed_at IS ? RETURNING id`
-  ).bind(cents, shipBy, confirmedAt, order.id, order.status, order.confirmed_at, order.closed_at).first<{ id: string }>();
+  ).bind(cents, shipBy, confirmedAt, state, order.id, order.status, order.confirmed_at, order.closed_at).first<{ id: string }>();
   if (!claim) return { kind: 'not-open' };
 
   let link: { url: string; id: string; orderId: string };
@@ -162,8 +172,8 @@ export async function confirmCustomOrder(
   } catch (err) {
     console.warn('custom_order.confirm.square_failed', { order_id: order.id, error: err instanceof Error ? err.message : String(err) });
     await env.DB.prepare(
-      `UPDATE custom_orders SET status = ?, price_cents = ?, ship_by = ?, confirmed_at = ?, reminded_at = ?, closed_at = ? WHERE id = ?`
-    ).bind(order.status, order.price_cents, order.ship_by, order.confirmed_at, order.reminded_at, order.closed_at, order.id).run();
+      `UPDATE custom_orders SET status = ?, price_cents = ?, ship_by = ?, confirmed_at = ?, reminded_at = ?, closed_at = ?, brief_json = ? WHERE id = ?`
+    ).bind(order.status, order.price_cents, order.ship_by, order.confirmed_at, order.reminded_at, order.closed_at, order.brief_json, order.id).run();
     return { kind: 'square-failed' };
   }
   await env.DB.prepare(`UPDATE custom_orders SET payment_link_id = ?, square_order_id = ? WHERE id = ?`)

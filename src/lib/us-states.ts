@@ -1,7 +1,8 @@
 /**
- * US states, DC and the inhabited territories, by USPS code (#45). The guest checkout and the
- * style quiz read the State box with stateCode, on the server and, through US_STATE_LOOKUP printed
- * into the page (src/views/us-states.ts), in public/js/checkout.js and public/js/style-quiz.js.
+ * US states, DC and the inhabited territories, by USPS code (#45). The guest checkout, the
+ * style quiz and the custom order's Step 1 and studio Confirm (#50) read the State box with stateCode
+ * on the server and, through US_STATE_LOOKUP printed into the page (src/views/us-states.ts), with
+ * usStateCode in public/js/us-states.js on the checkout, style quiz and custom order pages.
  */
 export const US_STATES: Readonly<Record<string, string>> = {
   AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado',

@@ -30,7 +30,7 @@ test('customOrderStatusLabel shows each saved status by its label', () => {
 // Catches: a field the form saves that the orders page drops or misreads.
 test('readBrief returns every field the form saves', () => {
   const brief = {
-    firstName: 'Olive', lastName: 'Old', email: 'olive@example.test', phone: '555-0100',
+    firstName: 'Olive', lastName: 'Old', email: 'olive@example.test', phone: '555-0100', state: 'CT',
     shape: 'Almond', length: 'Short', quantity: '2', deadline: '2026-12-20',
     nailSizes: { left: ['L', 'M', 'M', 'S', ''], right: null },
     styles: ['French Tip', 'Foil'], finishes: ['Matte'], uniformity: 'No, I want variety',
@@ -39,7 +39,7 @@ test('readBrief returns every field the form saves', () => {
     dreamDesign: 'Winter frost', photoNames: ['nails.png', 'idea.jpg'], attachedPhotos: [1],
   };
   assert.deepEqual(readBrief(JSON.stringify(brief)), {
-    name: 'Olive Old', email: 'olive@example.test', phone: '555-0100',
+    name: 'Olive Old', email: 'olive@example.test', phone: '555-0100', state: 'CT',
     shape: 'Almond', length: 'Short', sizes: 'Thumb L, Pointer M, Middle M, Ring S, Pinky not given', quantity: '2', deadline: '2026-12-20',
     styles: 'French Tip, Foil', finishes: 'Matte', uniformity: 'No, I want variety',
     // [label, text, color] (#43): a finger with no color has ''.
@@ -53,13 +53,13 @@ test('readBrief returns every field the form saves', () => {
 // Catches: blank, missing or unreadable fields that are dropped instead of shown empty.
 test('readBrief gives every field blank for an empty or unreadable brief', () => {
   const blank = {
-    name: '', email: '', phone: '', shape: '', length: '', sizes: '', quantity: '', deadline: '',
+    name: '', email: '', phone: '', state: '', shape: '', length: '', sizes: '', quantity: '', deadline: '',
     styles: '', finishes: '', uniformity: '',
     fingers: [['Thumb', '', ''], ['Index', '', ''], ['Middle', '', ''], ['Ring', '', ''], ['Pinky', '', '']],
     // An order saved before #49 has no attachedPhotos: none attached, so it reads as before.
     dreamDesign: '', photos: [], attached: [],
   };
-  for (const json of ['{}', 'not json', '[]', 'null', '{"phone":5,"styles":"x","fingers":null}']) {
+  for (const json of ['{}', 'not json', '[]', 'null', '{"phone":5,"styles":"x","fingers":null,"state":"ZZ"}']) {
     assert.deepEqual(readBrief(json), blank, `readBrief(${json})`);
   }
 });
