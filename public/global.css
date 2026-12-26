@@ -370,8 +370,10 @@ p { margin-bottom: 1em; }
 .product-card-name { font-family: var(--font-sans); font-weight: 500; font-size: 15px; color: var(--ink); margin: 0; }
 .product-card-price { color: #96c8aa; font-family: var(--font-sans); font-size: 14px; font-weight: 500; }
 /* Ready to ship or Made to order (#51, src/lib/ready-sets.ts readyLabel): under the card's price and the product page's size line. */
-.product-card-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
-.product-card-ready, .pdp-ready { color: var(--sage); font-family: var(--font-sans); font-size: 12px; margin: 0; }
+/* #56: dark sage and one line; the meta column does not shrink, so a long set name wraps in place of the label. */
+.product-card-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; flex-shrink: 0; }
+.product-card-ready, .pdp-ready { color: var(--sage-dark); font-family: var(--font-sans); font-size: 12px; font-weight: 500; margin: 0; }
+.product-card-ready { white-space: nowrap; }
 .pdp-ready { margin-top: 10px; }
 .pdp-ready-timing { color: #5a7a68; font-family: var(--font-sans); font-size: 13px; margin: 2px 0 0; }
 
