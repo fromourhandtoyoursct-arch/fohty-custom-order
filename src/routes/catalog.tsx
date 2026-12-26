@@ -3,7 +3,7 @@ import { html } from 'hono/html';
 import { Layout } from '../views/layout';
 import { ProductCard } from '../views/components/product-card';
 import { consultationLine } from '../lib/consultation';
-import { HIDDEN_FILTER_SHAPES, SHOP_LENGTHS, SHOP_SHAPES, getCatalog, getCategoryById, isHiddenCategory, itemLengths, itemShapes, itemsInCategory } from '../lib/catalog';
+import { HIDDEN_FILTER_SHAPES, SHOP_LENGTHS, SHOP_SHAPES, getCatalog, getCategoryById, isHiddenCategory, itemLengths, itemShapes, itemSizeGroup, itemsInCategory, type SizeGroup } from '../lib/catalog';
 import type { Env, HonoVars } from '../types';
 
 const catalog = new Hono<{ Bindings: Env; Variables: HonoVars }>();
@@ -11,6 +11,9 @@ const catalog = new Hono<{ Bindings: Env; Variables: HonoVars }>();
 const LENGTHS = ['All', ...SHOP_LENGTHS];
 /** The Shape row's buttons: every shop shape but those hidden from the filter row. */
 const FILTER_SHAPES = SHOP_SHAPES.filter((s) => !HIDDEN_FILTER_SHAPES.includes(s));
+/** The Size row's buttons (issue #44): each size group (the `size` value) and the text it shows. */
+const SIZE_PILLS: Record<SizeGroup, string> = { Petite: 'Petite (teens)', Kids: 'Kids (pre-teens)' };
+const SIZES = Object.keys(SIZE_PILLS) as SizeGroup[];
 
 /** True when no filter is set, or the item's values (from itemShapes/itemLengths) include the one asked for. */
 function filterHas(values: string[], term: string): boolean {
@@ -25,17 +28,21 @@ function matches(item: { name: string; description?: string | null; descriptionP
   return hay.includes(t);
 }
 
-function filterPills(rowLabel: string, options: string[], paramName: string, current: string, baseParams: URLSearchParams) {
+/**
+ * One filter row. `labels` gives a button's text when it is not its value; with
+ * `activeClears` (a row with no All button) the active button's link removes the filter.
+ */
+function filterPills(rowLabel: string, options: string[], paramName: string, current: string, baseParams: URLSearchParams, labels: Record<string, string> = {}, activeClears = false) {
   return html`<div class="shop-filter-row">
     <span class="shop-filter-label">${rowLabel}:</span>
     <div class="shop-filter-pills">
       ${options.map((o) => {
         const params = new URLSearchParams(baseParams);
-        if (o === 'All') params.delete(paramName);
+        const active = (current === '' && o === 'All') || current.toLowerCase() === o.toLowerCase();
+        if (o === 'All' || (active && activeClears)) params.delete(paramName);
         else params.set(paramName, o);
         const href = `/catalog${params.toString() ? '?' + params.toString() : ''}`;
-        const active = (current === '' && o === 'All') || current.toLowerCase() === o.toLowerCase();
-        return html`<a href="${href}" class="shop-pill ${active ? 'on' : ''}">${o}</a>`;
+        return html`<a href="${href}" class="shop-pill ${active ? 'on' : ''}">${labels[o] ?? o}</a>`;
       })}
     </div>
   </div>`;
@@ -46,23 +53,29 @@ catalog.get('/', async (c) => {
   const q = String(c.req.query('q') ?? '').trim().slice(0, 100);
   const shape = String(c.req.query('shape') ?? '').trim().slice(0, 32);
   const length = String(c.req.query('length') ?? '').trim().slice(0, 32);
+  // A size that names no size group is ignored: no filter and left out of the pill links.
+  const sizeAsked = String(c.req.query('size') ?? '').trim().toLowerCase();
+  const size = SIZES.find((s) => s.toLowerCase() === sizeAsked) ?? null;
 
   // Preserve cross-filter params when building pill URLs.
   const base = new URLSearchParams();
   if (q) base.set('q', q);
   if (shape) base.set('shape', shape);
   if (length) base.set('length', length);
+  if (size) base.set('size', size);
 
   // Filter: q matches name/desc; shape & length use the item's Square categories, then its name.
   const filtered = snap.items.filter((it) => {
     if (q && !matches(it, q)) return false;
     if (!filterHas(itemShapes(snap, it), shape)) return false;
     if (!filterHas(itemLengths(snap, it), length)) return false;
+    if (size && itemSizeGroup(it) !== size) return false;
     return true;
   });
 
   const baseForShape = new URLSearchParams(base); baseForShape.delete('shape');
   const baseForLength = new URLSearchParams(base); baseForLength.delete('length');
+  const baseForSize = new URLSearchParams(base); baseForSize.delete('size');
 
   return c.html(
     Layout({
@@ -80,6 +93,7 @@ catalog.get('/', async (c) => {
             <div class="shop-filters">
               ${filterPills('Length', LENGTHS, 'length', length, baseForLength)}
               ${filterPills('Shape', FILTER_SHAPES, 'shape', shape, baseForShape)}
+              ${filterPills('Size', SIZES, 'size', size ?? '', baseForSize, SIZE_PILLS, true)}
             </div>
             ${consultationLine(c.env, 'hint')}
 

@@ -139,16 +139,18 @@ Background: #3d6b4f
 - CTA bottom: "Ready to find your set?" with "Shop Our Sets" + "Design a Custom Set" buttons
 
 ### Shop (/catalog)
-- Heading: "Choose the set that is uniquely you." — no subtext
-- Two-row filter system:
-  - Row 1 "Length:" — All, Short, Medium, Long
-  - Row 2 "Shape:" — Almond, Coffin, Oval, Square, Holiday (Round, Squoval and Stiletto are hidden for now: `HIDDEN_FILTER_SHAPES` in `src/lib/catalog.ts`)
+- Heading: "Choose the set that is uniquely you.", with no subtext
+- Three-row filter system:
+  - Row 1 "Length:": All, Short, Medium, Long
+  - Row 2 "Shape:": Almond, Coffin, Oval, Square, Holiday (Round, Squoval and Stiletto are hidden for now: `HIDDEN_FILTER_SHAPES` in `src/lib/catalog.ts`)
+  - Row 3 "Size:": "Petite (teens)" and "Kids (pre-teens)", as `size=Petite` and `size=Kids` (`itemSizeGroup` in `src/lib/catalog.ts`). No All button: the active button's link removes the size filter. An unknown size value is ignored
+  - The rows and the search text combine, and each row's links keep the other rows' values
 - Active pill: sage background, white text
 - Inactive pill: transparent, sage border and text
 - Filters must be functional (filter by Square product tags/categories)
 - Product grid with end-of-grid placeholder card
 - Note at the bottom, after the grid, with any filter (also when no sets match): heading "Shop with us in person", text "Find our press-on nails at Market Street Creatives, 100 Lawton Street, Torrington, Connecticut." with "Market Street Creatives" linking to https://marketstreetcreatives.ricoconsign.com/ in a new tab (rel noopener). Only on /catalog, not on category pages or /search
-- NO old category pill bar (Almond, Coffin, Bridal, Holiday, Everyday) — this was removed permanently
+- NO old category pill bar (Almond, Coffin, Bridal, Holiday, Everyday): this was removed permanently
 
 ### Product Detail (/product/[id])
 - Product images left, details right

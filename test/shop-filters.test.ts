@@ -1,5 +1,5 @@
 // The shop as /catalog and /product/:id render it over one cached Square catalog
-// snapshot: a one-photo product's full-size photo, the Shape and Length filters and
+// snapshot: a one-photo product's full-size photo, the Shape, Length and Size filters and
 // the hidden MSC category label and page (issues #6, #0), and the Square items on the
 // HIDDEN_ITEM_IDS list (issue #10). The routes are bundled once with
 // esbuild (installed with wrangler) and driven with app.request().
@@ -38,6 +38,8 @@ const SNAPSHOT = {
     // Short either), Kids by the word in its name.
     item('GFWPN5OPNCJ4GFRLTG65WVWY', 'Cherry Denim', ['I4'], ['SUMMER']),
     item('KIDS1', 'Kids Rainbow', ['I4'], ['SUMMER']),
+    // Petite by the word in its name, which also makes it Short; Square by its name.
+    item('PETITE1', 'Converse Square (Petite)', ['I4'], ['SUMMER']),
   ],
   categories: [
     category('MSC', 'MSC Inventory'), category('SUMMER', 'Summer'), category('LONG', 'Long'),
@@ -149,8 +151,9 @@ test('/catalog ends with the Market Street Creatives note, also with no sets; a 
     + '100 Lawton Street, Torrington, Connecticut\\.</p>\\s*</div>';
   const all = await page(catalog, '/');
   assert.match(all, new RegExp(`<span>More being made by hand soon\\.</span>\\s*</div>\\s*</div>\\s*${note}`), 'GET /catalog');
-  const none = await page(catalog, '/?length=Short');
-  assert.match(none, new RegExp(`Clear filters</a>\\s*</div>\\s*${note}`), 'GET /catalog?length=Short');
+  // No set is Medium (the Petite fixture made Short non-empty).
+  const none = await page(catalog, '/?length=Medium');
+  assert.match(none, new RegExp(`Clear filters</a>\\s*</div>\\s*${note}`), 'GET /catalog?length=Medium');
   assert.doesNotMatch(await page(catalog, '/SUMMER'), /Market Street/i, 'GET /catalog/SUMMER');
 });
 
@@ -188,6 +191,69 @@ test('the Length filter uses the Square category; a set with no length shows onl
   assert.deepEqual(await listed('/?length=Long'), ['Gold Sparkle']);
   assert.deepEqual(await listed('/?length=Short'), []);
   assert.deepEqual(await listed('/'), ['Blue Denim w Cherries', 'Pink Coffin Holiday Set', 'Gold Sparkle']);
+});
+
+/** The size group sets a /catalog page lists, in order. */
+async function listedSizes(path: string): Promise<string[]> {
+  const html = await page(catalog, path);
+  return ['Cherry Denim', 'Kids Rainbow', 'Converse Square (Petite)'].filter((n) => html.includes(n));
+}
+
+/** A filter row's buttons as [text, href, active], from a /catalog page. */
+function pills(html: string, label: string): [string, string, boolean][] {
+  const row = html.match(new RegExp(`shop-filter-label">${label}:</span>([\\s\\S]*?)</div>`));
+  assert.ok(row, `no ${label} row`);
+  return [...row[1].matchAll(/<a href="([^"]*)" class="shop-pill ([^"]*)">([^<]+)</g)]
+    .map((m) => [m[3], m[1].replace(/&amp;/g, '&'), m[2].trim() === 'on']);
+}
+
+// Bug (#44 D3): /catalog had no Size row, so Petite and Kids sets were mixed in with the others.
+test('the Size row follows Shape with Petite (teens) and Kids (pre-teens), no All, and the active one clears it', async () => {
+  const plain = await page(catalog, '/');
+  assert.ok(plain.indexOf('>Shape:<') < plain.indexOf('>Size:<'), 'GET /catalog: Size row is not after Shape');
+  assert.deepEqual(pills(plain, 'Size'), [
+    ['Petite (teens)', '/catalog?size=Petite', false],
+    ['Kids (pre-teens)', '/catalog?size=Kids', false],
+  ], 'GET /catalog');
+  // Catches an active pill that sets size again, as the Shape row's do, in place of removing it.
+  assert.deepEqual(pills(await page(catalog, '/?size=kids'), 'Size'), [
+    ['Petite (teens)', '/catalog?size=Petite', false],
+    ['Kids (pre-teens)', '/catalog', true],
+  ], 'GET /catalog?size=kids');
+});
+
+// Bug (#44 D3): the size filter must use itemSizeGroup (name word or listed id) and combine
+// with the other filters; a bad size must not empty the shop or reach the pill links.
+test('size=Petite and size=Kids filter by size group, combine with length, shape and q, and an unknown size is ignored', async () => {
+  assert.deepEqual(await listedSizes('/?size=Petite'), ['Cherry Denim', 'Converse Square (Petite)']);
+  assert.deepEqual(await listedSizes('/?size=Kids'), ['Kids Rainbow']);
+  assert.deepEqual(await listedSizes('/?size=Petite&length=Short'), ['Converse Square (Petite)']);
+  assert.deepEqual(await listedSizes('/?size=Petite&shape=Square'), ['Converse Square (Petite)']);
+  assert.deepEqual(await listedSizes('/?size=Petite&q=cherry'), ['Cherry Denim']);
+  assert.deepEqual(await listedSizes('/?size=Kids&shape=Square'), []);
+  // The Petite word still counts as Short in the Length row, with or without a size.
+  assert.deepEqual(await listedSizes('/?length=Short'), ['Converse Square (Petite)']);
+  const bogus = await page(catalog, '/?size=Adult&shape=Almond');
+  assert.deepEqual(await listedSizes('/?size=Adult'), ['Cherry Denim', 'Kids Rainbow', 'Converse Square (Petite)']);
+  assert.doesNotMatch(bogus, /size=Adult/, 'GET /catalog?size=Adult&shape=Almond');
+  assert.ok(pills(bogus, 'Size').every(([, , on]) => !on), 'GET /catalog?size=Adult: a Size pill is active');
+});
+
+// Bug (#44 D3): a pill link that dropped another row's value lost that filter on click.
+test('the Length, Shape and Size pill links keep each other\'s values and the search text', async () => {
+  const html = await page(catalog, '/?q=e&length=Short&shape=Square&size=Petite');
+  const params = (href: string) => Object.fromEntries(new URL(href, 'https://x.test').searchParams);
+  const rows: [string, string, Record<string, string>][] = [
+    ['Length', 'length', { q: 'e', shape: 'Square', size: 'Petite' }],
+    ['Shape', 'shape', { q: 'e', length: 'Short', size: 'Petite' }],
+    ['Size', 'size', { q: 'e', length: 'Short', shape: 'Square' }],
+  ];
+  for (const [label, own, others] of rows) {
+    for (const [text, href] of pills(html, label)) {
+      const { [own]: _, ...rest } = params(href);
+      assert.deepEqual(rest, others, `${label} pill ${text}: ${href}`);
+    }
+  }
 });
 
 // Bug (issue #10): the site showed every ecom-VISIBLE Square item, so the in-person
