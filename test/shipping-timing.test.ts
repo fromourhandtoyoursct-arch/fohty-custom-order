@@ -69,3 +69,19 @@ test('no page, email or script says "next business day" or "1 to 2 business days
   }
   assert.deepEqual(found, []);
 });
+
+// A grep, not a render, for the same reason as the case above. Catches (#51 follow-up): a page
+// writing the Standard delivery days itself (as /subscriptions and the style quiz did), which keeps
+// the old days when the module's days change.
+test('the Standard delivery days are written only in src/lib/shipping-timing.ts', () => {
+  const found: string[] = [];
+  for (const dir of ['src', 'public']) {
+    for (const rel of readdirSync(dir, { recursive: true }) as string[]) {
+      if (!/\.(ts|tsx|js|html)$/.test(rel)) continue;
+      const path = join(dir, rel);
+      if (path === join('src', 'lib', 'shipping-timing.ts')) continue;
+      if (/3\s*(?:to|-)\s*7 business days/i.test(readFileSync(path, 'utf8'))) found.push(path);
+    }
+  }
+  assert.deepEqual(found, []);
+});

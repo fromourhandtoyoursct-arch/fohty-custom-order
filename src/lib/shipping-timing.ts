@@ -1,7 +1,7 @@
 /**
  * Every shipping timing sentence the site and its emails show (#51), in one place: the product
  * page, the bag, the checkout's shipping cards, the set thank-you email (src/lib/buyer-emails.ts),
- * the /subscriptions Shipping section and the style quiz's Rush line. A set is Ready to ship when
+ * the /subscriptions Shipping section and the style quiz's Standard and Rush lines. A set is Ready to ship when
  * the studio switched it on at /admin/sets (src/lib/ready-sets.ts); the whole order ships together,
  * so one made-to-order set gives the whole bag the made-to-order timing.
  */
@@ -32,6 +32,12 @@ export function bagAllReady(lines: readonly TimedLine[], readyIds: ReadonlySet<s
   return [...qtyByItem.values()].every((n) => n === 1);
 }
 
+/** Standard shipping's delivery time once a set has shipped, written only here. */
+const DELIVERY_DAYS = '3 to 7 business days';
+
+/** The Standard Shipping line on /subscriptions and in the style quiz. */
+export const STANDARD_DELIVERY = `Delivered in ${DELIVERY_DAYS}.`;
+
 export interface ShippingTiming {
   standard: string;
   rush: string;
@@ -41,11 +47,11 @@ export interface ShippingTiming {
 export function shippingTiming(allReady: boolean): ShippingTiming {
   return allReady
     ? {
-        standard: 'Ships in 2 to 3 business days, then delivered in 3 to 7 business days.',
+        standard: `Ships in 2 to 3 business days, then delivered in ${DELIVERY_DAYS}.`,
         rush: 'Ships in 1 to 2 business days, priority delivery.',
       }
     : {
-        standard: 'Ships in 3 to 5 business days, then delivered in 3 to 7 business days.',
+        standard: `Ships in 3 to 5 business days, then delivered in ${DELIVERY_DAYS}.`,
         rush: 'We make yours first. Ships in 1 to 2 business days, priority delivery.',
       };
 }

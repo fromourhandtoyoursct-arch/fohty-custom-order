@@ -10,7 +10,7 @@ import { LUXE_WHEN, QUIZ_CART_PREFIX, TIER_DATA, tierFor, type QuizAnswers } fro
 import { accountSizes, readSizesForm, saveAccountSizes, sizePills } from '../lib/nail-sizes';
 import { sizeBox } from '../views/nail-sizes';
 import { STATE_ERROR, stateCode } from '../lib/us-states';
-import { shippingTiming } from '../lib/shipping-timing';
+import { shippingTiming, STANDARD_DELIVERY } from '../lib/shipping-timing';
 import { stateLookupTag } from '../views/us-states';
 // catalog fetch removed — the redundant "inventory" pane was dropped from this page.
 import type { Env, HonoVars } from '../types';
@@ -219,7 +219,7 @@ styleQuiz.get('/', requireAuth, async (c) => {
                     <div class="sq-ship-label">Shipping method</div>
                     <button type="button" class="sq-ship-row on" data-sq-ship="standard">
                       <span class="sq-radio on"></span>
-                      <div class="sq-ship-body"><div class="sq-ship-name">Standard Shipping</div><div class="sq-ship-sub">Delivered in 3 to 7 business days</div></div>
+                      <div class="sq-ship-body"><div class="sq-ship-name">Standard Shipping</div><div class="sq-ship-sub">${STANDARD_DELIVERY}</div></div>
                       <div class="sq-ship-cost">$5.99</div>
                     </button>
                     <button type="button" class="sq-ship-row" data-sq-ship="rush">

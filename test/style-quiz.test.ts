@@ -394,6 +394,15 @@ test('page: the Rush shipping row has the made-to-order Rush line', async () => 
   assert.ok(rush.includes('<div class="sq-ship-sub">We make yours first. Ships in 1 to 2 business days, priority delivery.</div>'), rush);
 });
 
+// Catches (#51 follow-up): the quiz's Standard row not showing the module's delivery line, word for
+// word (it had its own copy, with no full stop).
+test('page: the Standard shipping row has the shipping-timing delivery line', async () => {
+  const { STANDARD_DELIVERY } = await import('../src/lib/shipping-timing.ts');
+  const page = await (await call('/')).text();
+  const std = page.slice(page.indexOf('data-sq-ship="standard"'), page.indexOf('</button>', page.indexOf('data-sq-ship="standard"')));
+  assert.ok(std.includes(`<div class="sq-ship-sub">${STANDARD_DELIVERY}</div>`), std);
+});
+
 // Catches: em dashes the customer reads on the quiz page (meta description, questions,
 // lone-dash cart placeholders) and in the text the script writes (profile, cart name).
 test('page and script: no em dash in what the customer reads', async () => {

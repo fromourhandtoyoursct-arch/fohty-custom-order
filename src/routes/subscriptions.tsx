@@ -8,7 +8,7 @@ import { squareFetch } from '../lib/square';
 import { ensureUserHasSquareCustomer } from '../lib/customers';
 import { sha256Hex } from '../lib/crypto';
 import { formatMoneyCents } from '../lib/money';
-import { shippingTiming, SUBSCRIPTIONS_SHIPPING_NOTE } from '../lib/shipping-timing';
+import { shippingTiming, STANDARD_DELIVERY, SUBSCRIPTIONS_SHIPPING_NOTE } from '../lib/shipping-timing';
 import { INVALID_EMAIL, sendEmail } from '../lib/email';
 import { alertFirstName, sendStudioAlert } from '../lib/alerts';
 import { saveContactMessage } from '../lib/contact-messages';
@@ -158,7 +158,7 @@ subs.get('/', async (c) => {
                 <div class="subs-info-card subs-info-card-static">
                   <h4>Standard Shipping</h4>
                   <p class="subs-info-price">$5.99</p>
-                  <p>Delivered in 3 to 7 business days.</p>
+                  <p>${STANDARD_DELIVERY}</p>
                 </div>
                 <div class="subs-info-card subs-info-card-static">
                   <h4>Rush Shipping</h4>

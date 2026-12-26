@@ -308,6 +308,14 @@ test('subscriptions page: the Shipping section has the Ready to ship and Made to
   assert.doesNotMatch(shipping, /next business day|ship within 1 to 2/i);
 });
 
+// Catches (#51 follow-up): the Standard card not showing the module's delivery line, word for word.
+test('subscriptions page: the Standard card shows the shipping-timing delivery line', async () => {
+  const { STANDARD_DELIVERY } = await import('../src/lib/shipping-timing.ts');
+  const body = await (await call(subs, '/', {}, {})).res.text();
+  const standard = body.slice(body.indexOf('<h4>Standard Shipping</h4>'), body.indexOf('<h4>Rush Shipping</h4>'));
+  assert.ok(standard.includes(`<p>${STANDARD_DELIVERY}</p>`), standard);
+});
+
 // Catches: an em dash back in the gift `sent` and `checkout_failed` banners or the
 // contact `sent` banner, which the plain `/` load above never renders.
 test('subscriptions page: gift and contact banners have no em dash', async () => {
