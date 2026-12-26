@@ -276,3 +276,12 @@ test('items on HIDDEN_ITEM_IDS are left out of the shop and search, and their pa
   assert.equal((await get(product, '/GOLD', hidden)).status, 200, 'GET /product/GOLD hidden');
   assert.equal((await get(product, '/CONSULT', {})).status, 200, 'GET /product/CONSULT unset');
 });
+
+// Bug (issue #47): live search rounded with toFixed(0), so a $29.99 set showed as "$30".
+test('live search shows the exact price, as the product cards do', async () => {
+  const snap = { ...SNAPSHOT, fetchedAt: Date.now(), items: [{ ...SNAPSHOT.items[1], variations: [{ ...variation('PINK'), priceCents: 2999 }] }] };
+  const kv = { get: async (key: string) => (key === 'catalog:current' ? snap : null), put: async () => undefined };
+  const res = await catalog.request('/search.json?q=pink', {}, { CACHE: kv, SQUARE_LOCATION_ID: 'L1' }, { waitUntil: () => undefined, passThroughOnException() {} });
+  const body = await res.json() as { results: { price: string }[] };
+  assert.deepEqual(body.results.map((r) => r.price), ['$29.99'], 'GET /catalog/search.json?q=pink for a 2999 cent set');
+});

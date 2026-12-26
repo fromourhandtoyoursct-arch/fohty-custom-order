@@ -3,6 +3,7 @@ import { html } from 'hono/html';
 import { Layout } from '../views/layout';
 import { ProductCard } from '../views/components/product-card';
 import { consultationLine } from '../lib/consultation';
+import { formatMoneyCents } from '../lib/money';
 import { HIDDEN_FILTER_SHAPES, SHOP_LENGTHS, SHOP_SHAPES, getCatalog, getCategoryById, isHiddenCategory, itemLengths, itemShapes, itemSizeGroup, itemsInCategory, type SizeGroup } from '../lib/catalog';
 import type { Env, HonoVars } from '../types';
 
@@ -131,7 +132,7 @@ catalog.get('/search.json', async (c) => {
       return {
         id: it.id,
         name: it.name,
-        price: v ? `$${(v.priceCents / 100).toFixed(0)}` : '',
+        price: v ? formatMoneyCents(v.priceCents) : '',
         image: it.imageIds[0] ? (snap.imageById[it.imageIds[0]]?.url ?? '') : '',
         url: `/product/${encodeURIComponent(it.id)}`,
       };

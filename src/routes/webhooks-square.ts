@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { acquireEvent, markEventFailed, markEventProcessed, verifySquareSignature, type SquareWebhookEvent } from '../lib/webhook';
 import { refreshCatalog } from '../lib/catalog';
+import { markCartPaid } from '../lib/cart';
 import { activateGiftCardsForOrder } from '../lib/giftcards';
 import { safeLog } from '../lib/redact';
 import { sendBuyerThankYou } from '../lib/buyer-emails';
@@ -168,11 +169,10 @@ async function handlePaymentEvent(env: Env, event: SquareWebhookEvent): Promise<
          RETURNING cart_id`
     ).bind(payment.order_id, payment.order_id).first<{ cart_id: string }>();
 
-    // Mark cart as checked-out if we can correlate.
-    await env.DB.prepare(
-      `UPDATE carts SET checked_out_at = unixepoch()
-         WHERE id IN (SELECT cart_id FROM checkout_attempts WHERE square_order_id = ?)`
-    ).bind(payment.order_id).run().catch(() => undefined);
+    // Mark the shop cart as checked out, so the buyer's bag reads empty (src/lib/cart.ts loadCart).
+    await markCartPaid(env.DB, payment.order_id).catch((err) =>
+      safeLog('webhook.cart_paid.failed', { order_id: payment.order_id, error: err instanceof Error ? err.message : String(err) })
+    );
     // Activate any gift cards in this order (idempotent).
     await activateGiftCardsForOrder(env, payment.order_id, payment.id ?? '');
 

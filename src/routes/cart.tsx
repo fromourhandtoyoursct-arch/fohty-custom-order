@@ -3,7 +3,7 @@ import { html } from 'hono/html';
 import { setCookie } from 'hono/cookie';
 import { Layout } from '../views/layout';
 import { csrfToken } from '../lib/csrf';
-import { addToCart, ensureCartCookie, hydrateCartForDisplay, loadCart, removeCartLine, updateCartLine, CartError } from '../lib/cart';
+import { addToCart, hydrateCartForDisplay, loadCart, openCartId, removeCartLine, updateCartLine, CartError } from '../lib/cart';
 import { captureCartEmail, consumeRecoveryToken, consumeUnsubscribeToken } from '../lib/abandoned-cart';
 import { consume, RL_CART_EMAIL_IP, RL_CART_EMAIL_TARGET } from '../lib/rate-limit';
 import { formatMoneyCents } from '../lib/money';
@@ -16,7 +16,7 @@ const cart = new Hono<{ Bindings: Env; Variables: HonoVars }>();
 
 /** GET /cart — full cart page */
 cart.get('/', async (c) => {
-  const cartId = ensureCartCookie(c);
+  const cartId = await openCartId(c, 'read');
   const raw = await loadCart(c.env, cartId);
   const hydrated = await hydrateCartForDisplay(c.env, raw, { waitUntil: c.executionCtx.waitUntil.bind(c.executionCtx) });
 
@@ -180,7 +180,7 @@ function giftForm(token: string, gift: GiftState) {
  * saves nothing, else they are saved. Then on to checkout, where each button went before.
  */
 cart.post('/gift', async (c) => {
-  const cartId = ensureCartCookie(c);
+  const cartId = await openCartId(c, 'write');
   const form = await c.req.parseBody();
   const mode = String(form.mode ?? '');
   if (mode !== 'guest' && mode !== 'signin') return c.text('Unknown checkout choice.', 400);
@@ -209,7 +209,7 @@ cart.post('/gift', async (c) => {
 
 /** GET /cart/contents — JSON cart state for the drawer */
 cart.get('/contents', async (c) => {
-  const cartId = ensureCartCookie(c);
+  const cartId = await openCartId(c, 'read');
   const raw = await loadCart(c.env, cartId);
   const hydrated = await hydrateCartForDisplay(c.env, raw, { waitUntil: c.executionCtx.waitUntil.bind(c.executionCtx) });
   return c.json({ ok: true, ...summarize(hydrated) });
@@ -217,7 +217,7 @@ cart.get('/contents', async (c) => {
 
 /** POST /cart/add — body: variation_id, quantity */
 cart.post('/add', async (c) => {
-  const cartId = ensureCartCookie(c);
+  const cartId = await openCartId(c, 'write');
   const form = await c.req.parseBody();
   const variationId = String(form.variation_id ?? '');
   const quantity = Number(form.quantity ?? 1);
@@ -237,7 +237,7 @@ cart.post('/add', async (c) => {
 });
 
 cart.post('/update', async (c) => {
-  const cartId = ensureCartCookie(c);
+  const cartId = await openCartId(c, 'write');
   const form = await c.req.parseBody();
   const variationId = String(form.variation_id ?? '');
   const quantity = Number(form.quantity ?? 0);
@@ -253,7 +253,7 @@ cart.post('/update', async (c) => {
 
 /** POST /cart/email — capture email + consent for abandoned-cart reminders */
 cart.post('/email', async (c) => {
-  const cartId = ensureCartCookie(c);
+  const cartId = await openCartId(c, 'write');
   const form = await c.req.parseBody();
   const email = String(form.email ?? '').trim().toLowerCase();
   const consent = form.consent === '1' || form.consent === 'on';
@@ -298,7 +298,7 @@ cart.get('/recover/:token', async (c) => {
 });
 
 cart.post('/remove', async (c) => {
-  const cartId = ensureCartCookie(c);
+  const cartId = await openCartId(c, 'write');
   const form = await c.req.parseBody();
   const variationId = String(form.variation_id ?? '');
   if (!variationId) return c.json({ ok: false, error: 'missing variation_id' }, 400);

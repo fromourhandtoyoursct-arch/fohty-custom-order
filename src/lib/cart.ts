@@ -15,6 +15,7 @@ import { getCookie, setCookie } from 'hono/cookie';
 import { randomToken } from './crypto';
 import { getCatalog, getItemById, hiddenItemIds, primaryImageUrl } from './catalog';
 import { retrieveCatalogObject } from './square';
+import { QUIZ_CART_PREFIX } from './style-quiz-orders';
 import type { Cart, CartItem, Env, HonoVars, HydratedCart, HydratedCartLine } from '../types';
 
 /** Serialize cart mutations across edges via D1 lock table. */
@@ -59,22 +60,79 @@ export function cartKvKey(cartId: string): string {
 
 /** Read or initialize the cart cookie; populates `c.var.cart_id`. */
 export function ensureCartCookie(c: Context<{ Bindings: Env; Variables: HonoVars }>): string {
-  let id = getCookie(c, COOKIE_NAME);
-  if (!id || !/^[A-Za-z0-9_-]{16,128}$/.test(id)) {
-    id = randomToken(32);
-    setCookie(c, COOKIE_NAME, id, {
-      path: '/',
-      sameSite: 'Lax',
-      secure: true,
-      httpOnly: true,
-      maxAge: COOKIE_MAX_AGE_SECONDS,
-    });
-  }
+  const id = getCookie(c, COOKIE_NAME);
+  if (!id || !/^[A-Za-z0-9_-]{16,128}$/.test(id)) return newCartCookie(c);
   c.set('cart_id', id);
   return id;
 }
 
+/** A new random cart id under the cart cookie; populates `c.var.cart_id`. */
+function newCartCookie(c: Context<{ Bindings: Env; Variables: HonoVars }>): string {
+  const id = randomToken(32);
+  setCookie(c, COOKIE_NAME, id, {
+    path: '/',
+    sameSite: 'Lax',
+    secure: true,
+    httpOnly: true,
+    maxAge: COOKIE_MAX_AGE_SECONDS,
+  });
+  c.set('cart_id', id);
+  return id;
+}
+
+/**
+ * The payment webhook's mark on the shop cart of a paid Square order. A guest who never gave
+ * an email has no carts row yet, so the row is made here; a style quiz attempt (QUIZ_CART_PREFIX)
+ * is not a bag and gets none.
+ */
+export async function markCartPaid(db: D1Database, orderId: string): Promise<void> {
+  await db.prepare(
+    `INSERT INTO carts (id, checked_out_at)
+       SELECT DISTINCT cart_id, unixepoch() FROM checkout_attempts
+        WHERE square_order_id = ? AND substr(cart_id, 1, ?) != ?
+       ON CONFLICT(id) DO UPDATE SET checked_out_at = excluded.checked_out_at`
+  ).bind(orderId, QUIZ_CART_PREFIX.length, QUIZ_CART_PREFIX).run();
+}
+
+/** A paid cart (carts.checked_out_at set) and when its paid link was made, or null if unpaid. */
+async function paidCart(db: D1Database, cartId: string): Promise<{ link_at: number | null } | null> {
+  return db.prepare(
+    `SELECT (SELECT MAX(a.created_at) FROM checkout_attempts a WHERE a.cart_id = c.id AND a.status = 'completed') AS link_at
+       FROM carts c WHERE c.id = ? AND c.checked_out_at IS NOT NULL`
+  ).bind(cartId).first<{ link_at: number | null }>();
+}
+
+/**
+ * The cart the bag routes read ('read') or change ('write': add, quantity, remove, gift, email):
+ * the cookie's cart, or, once that cart is paid, a new cart under a new cookie id. The paid
+ * cart's KV blob, carts row and gift details stay as they are, for the webhook and the records.
+ * A line added after the paid link was made (added_at past the completed attempt's created_at,
+ * to the next second) was not in the paid order, so it moves to the new cart, on the first read
+ * as well, so it never drops out of view. A quantity raised after the link on a line that was
+ * already in the bag cannot be told apart from the paid one and is not carried. A read with no
+ * such line keeps the paid cookie (loadCart reads that cart as empty), so a reload of
+ * /checkout/return still finds the order; once a line moves, that reload shows its
+ * "being processed" thank-you instead.
+ */
+export async function openCartId(c: Context<{ Bindings: Env; Variables: HonoVars }>, use: 'read' | 'write'): Promise<string> {
+  const id = ensureCartCookie(c);
+  const paid = await paidCart(c.env.DB, id);
+  if (!paid) return id;
+  const linkAt = paid.link_at;
+  const carried = linkAt === null ? [] : (await readCart(c.env, id)).items.filter((i) => i.added_at >= (linkAt + 1) * 1000);
+  if (use === 'read' && carried.length === 0) return id;
+  const fresh = newCartCookie(c);
+  if (carried.length > 0) await saveCart(c.env, { ...emptyCart(fresh), items: carried });
+  return fresh;
+}
+
+/** The bag as the buyer sees it: empty once paid (see openCartId), else its KV blob. */
 export async function loadCart(env: Env, cartId: string): Promise<Cart> {
+  if (await paidCart(env.DB, cartId)) return emptyCart(cartId);
+  return readCart(env, cartId);
+}
+
+async function readCart(env: Env, cartId: string): Promise<Cart> {
   const raw = await env.CACHE.get(cartKvKey(cartId), { type: 'json' });
   if (!raw || typeof raw !== 'object') return emptyCart(cartId);
   const c = raw as Partial<Cart>;

@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { html } from 'hono/html';
 import { getCookie } from 'hono/cookie';
 import { Layout } from '../views/layout';
-import { ensureCartCookie, hydrateCartForCheckout, hydrateCartForDisplay, loadCart } from '../lib/cart';
+import { hydrateCartForCheckout, hydrateCartForDisplay, loadCart, openCartId } from '../lib/cart';
 import { createCheckoutLink, CheckoutError, SHIPPING_RUSH_CENTS, SHIPPING_STANDARD_CENTS } from '../lib/checkout';
 import { captureCartEmail } from '../lib/abandoned-cart';
 import { csrfToken } from '../lib/csrf';
@@ -40,7 +40,7 @@ const checkout = new Hono<{ Bindings: Env; Variables: HonoVars }>();
 
 /** GET /checkout: Guest / Sign-in chooser, then order review */
 checkout.get('/', async (c) => {
-  const cartId = ensureCartCookie(c);
+  const cartId = await openCartId(c, 'read');
   const cart = await loadCart(c.env, cartId);
   if (cart.items.length === 0) return c.redirect('/cart', 303);
   const hydrated = await hydrateCartForDisplay(c.env, cart, { waitUntil: c.executionCtx.waitUntil.bind(c.executionCtx) });
@@ -330,7 +330,7 @@ function renderSidebar(hydrated: { lines: Array<{ image_url?: string | null; ite
 
 /** POST /checkout: creates Square Payment Link, 303→Square */
 checkout.post('/', async (c) => {
-  const cartId = ensureCartCookie(c);
+  const cartId = await openCartId(c, 'read');
   const cart = await loadCart(c.env, cartId);
   if (cart.items.length === 0) {
     return c.redirect('/cart', 303);
