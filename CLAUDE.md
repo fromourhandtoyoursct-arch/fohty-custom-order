@@ -160,7 +160,7 @@ Background: #3d6b4f
 - "Shape: [name]" text line
 - "Want this design in a different shape? Design it custom." link to /custom-order
 - Checkmark + size line: "Petite, for teens." on a Petite set, "Kids, for pre-teens." on a Kids set (`itemSizeGroup` in src/lib/catalog.ts), else "All sizes XS through XL included."
-- Under the size line, small in sage and Jost: "Ready to ship" with "Ships in 2 to 3 business days." for a set switched on at /admin/sets, else "Made to order" with "Made by hand for you. Ships in 3 to 5 business days." (src/lib/ready-sets.ts). Gift cards, custom orders and monthly plans get no label; the product structured data does not change
+- Under the size line, small in sage and Jost: "Ready to ship" with "Ships in 2 to 3 business days." for a set switched on at /admin/sets, else "Made to order" with "Made by hand for you. Ships in 3 to 5 business days." (label in src/lib/ready-sets.ts, timing in src/lib/shipping-timing.ts). Gift cards, custom orders and monthly plans get no label; the product structured data does not change
 - Quantity selector + "Add to Bag" button
 - Expandable sections: How to Apply (7 steps, open by default), How to Remove (6 steps, collapsed), Nail Care Tips (4 items, collapsed)
 - NO star ratings, NO reviews, NO shape selector grid, NO size selector
@@ -233,10 +233,13 @@ Background: #3d6b4f
 | Total billed | $120 | $216 | $150 | $270 |
 
 ### Shipping
-- Standard: $5.99 (3-7 business days)
-- Rush: $14.99 (ships next business day, priority delivery)
-- Ready-made sets ship 1-2 business days after confirmed order
+- Standard: $5.99, delivered in 3 to 7 business days once shipped
+- Rush: $14.99, ships in 1 to 2 business days, priority delivery
+- All timing words come from src/lib/shipping-timing.ts (product page, bag, checkout, set thank-you email, /subscriptions, style quiz). The whole order ships together:
+  - Every set in the bag Ready to ship (switched on at /admin/sets, one of each): Standard "Ships in 2 to 3 business days, then delivered in 3 to 7 business days." Rush "Ships in 1 to 2 business days, priority delivery."
+  - Any set made to order (no ready_sets row, or a ready set with a quantity over 1): Standard "Ships in 3 to 5 business days, then delivered in 3 to 7 business days." Rush "We make yours first. Ships in 1 to 2 business days, priority delivery."
 - Custom orders ship 3-5 business days after confirmed order
+- No page or email says "1 to 2 business days" for a standard set, or "next business day"
 - All orders receive tracking via email
 
 ### Gift Options

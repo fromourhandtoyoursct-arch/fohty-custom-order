@@ -2,17 +2,13 @@
  * The studio's "Ready to ship" switch per set (#51), saved in ready_sets
  * (migrations/0015_ready_sets.sql) from /admin/sets. A set with no row, or
  * ready 0, is made to order. Gift cards, custom orders and monthly plans are
- * not sets and get no label.
+ * not sets and get no label. The timing words for each state are in
+ * src/lib/shipping-timing.ts.
  */
 
 /** The label under a set's price on its card and under the size line on its page. */
 export function readyLabel(ready: boolean): string {
   return ready ? 'Ready to ship' : 'Made to order';
-}
-
-/** The product page's timing line under the label. */
-export function readyTiming(ready: boolean): string {
-  return ready ? 'Ships in 2 to 3 business days.' : 'Made by hand for you. Ships in 3 to 5 business days.';
 }
 
 /** The Square item ids the studio has switched to Ready to ship. */

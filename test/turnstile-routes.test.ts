@@ -298,6 +298,16 @@ test('subscriptions page: no Press-On Club, no hands labels, no em dash', async 
   assert.doesNotMatch(desc + body.slice(body.indexOf('<main>'), body.indexOf('</main>')), /—/, 'description or page body');
 });
 
+// Catches (#51): the Shipping section still promising ready-made sets in 1 to 2 business days, or
+// Rush "next business day", instead of the Ready to ship and Made to order timing.
+test('subscriptions page: the Shipping section has the Ready to ship and Made to order timing', async () => {
+  const body = await (await call(subs, '/', {}, {})).res.text();
+  const shipping = body.slice(body.indexOf('id="shipping"'), body.indexOf('id="returns"'));
+  assert.ok(shipping.includes('<p>Ships in 1 to 2 business days, priority delivery.</p>'), shipping);
+  assert.ok(shipping.includes('Sets marked Ready to ship leave in 2 to 3 business days. Sets made to order leave in 3 to 5 business days. Rush orders leave in 1 to 2 business days.'), shipping);
+  assert.doesNotMatch(shipping, /next business day|ship within 1 to 2/i);
+});
+
 // Catches: an em dash back in the gift `sent` and `checkout_failed` banners or the
 // contact `sent` banner, which the plain `/` load above never renders.
 test('subscriptions page: gift and contact banners have no em dash', async () => {

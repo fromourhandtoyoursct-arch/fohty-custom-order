@@ -10,6 +10,8 @@ import { formatMoneyCents } from '../lib/money';
 import { SHIPPING_STANDARD_CENTS } from '../lib/checkout';
 import { clearCartGift, loadCartGift, saveCartGift, validateCartGift, type GiftErrors, type GiftField, type GiftForm } from '../lib/cart-gift';
 import { easternDate } from '../lib/version';
+import { readySetIds } from '../lib/ready-sets';
+import { bagAllReady, shippingTiming } from '../lib/shipping-timing';
 import type { Env, HonoVars } from '../types';
 
 const cart = new Hono<{ Bindings: Env; Variables: HonoVars }>();
@@ -43,7 +45,7 @@ cart.get('/', async (c) => {
   const gift: GiftState = saved
     ? { ticked: true, values: { sender_name: saved.sender_name, recipient_name: saved.recipient_name, recipient_email: saved.recipient_email, deliver_on: saved.deliver_on ?? '', message: saved.gift_message }, errors: {} }
     : { ticked: false, values: EMPTY_GIFT_FORM, errors: {} };
-  return c.html(bagPage(c, hydrated, gift));
+  return c.html(await bagPage(c, hydrated, gift));
 });
 
 /** The bag's gift form: whether the box is ticked, the values to show and each field's inline error. */
@@ -57,8 +59,9 @@ const EMPTY_GIFT_FORM: GiftForm = { sender_name: '', recipient_name: '', recipie
 
 type BagLines = Awaited<ReturnType<typeof hydrateCartForDisplay>>;
 
-/** The bag page for a bag with items. */
-function bagPage(c: Context<{ Bindings: Env; Variables: HonoVars }>, hydrated: BagLines, gift: GiftState) {
+/** The bag page for a bag with items; its shipping timing from the sets' Ready to ship switches. */
+async function bagPage(c: Context<{ Bindings: Env; Variables: HonoVars }>, hydrated: BagLines, gift: GiftState) {
+  const timing = shippingTiming(bagAllReady(hydrated.lines, await readySetIds(c.env.DB)));
   const token = csrfToken(c);
   const signedIn = !!c.get('user_id');
   const itemCount = hydrated.lines.reduce((n, l) => n + l.qty, 0);
@@ -117,6 +120,7 @@ function bagPage(c: Context<{ Bindings: Env; Variables: HonoVars }>, hydrated: B
                 <h3 class="cart-side-head">Summary</h3>
                 <div class="cart-side-row"><span>Subtotal</span><span>${formatMoneyCents(hydrated.subtotal_cents)}</span></div>
                 <div class="cart-side-row cart-side-row-muted"><span>Standard shipping</span><span>${formatMoneyCents(shippingCents)}</span></div>
+                <p class="cart-side-hint" data-ship-timing>${timing.standard}</p>
                 <div class="cart-side-row cart-side-row-muted"><span>Tax</span><span>Calculated at checkout</span></div>
                 <div class="cart-side-total"><span>Total</span><span>${formatMoneyCents(totalCents)}</span></div>
                 ${hydrated.any_unavailable
@@ -197,7 +201,7 @@ cart.post('/gift', async (c) => {
       const raw = await loadCart(c.env, cartId);
       const hydrated = await hydrateCartForDisplay(c.env, raw, { waitUntil: c.executionCtx.waitUntil.bind(c.executionCtx) });
       if (hydrated.lines.length === 0) return c.redirect('/cart', 303);
-      return c.html(bagPage(c, hydrated, { ticked: true, values, errors: checked.errors }), 400);
+      return c.html(await bagPage(c, hydrated, { ticked: true, values, errors: checked.errors }), 400);
     }
     await saveCartGift(c.env.DB, cartId, checked.gift);
   } else {

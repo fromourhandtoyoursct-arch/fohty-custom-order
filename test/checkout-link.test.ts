@@ -44,7 +44,8 @@ test('createCheckoutLink: catalog lines plus shipping, cart metadata, link recor
   assert.equal(res.paymentLinkUrl, 'https://square.link/u/PL9');
   const order = bodies[0].order;
   assert.deepEqual(order.line_items, [
-    { catalog_object_id: 'VAR1', quantity: '2' },
+    // #51: the item id rides on the line, so the paid thank-you can read its Ready to ship switch.
+    { catalog_object_id: 'VAR1', quantity: '2', metadata: { fothy_item_id: 'I1' } },
     { name: 'Rush Shipping', quantity: '1', base_price_money: { amount: 1499, currency: 'USD' } },
   ]);
   assert.equal(order.metadata.fothy_cart_id, 'cart1');

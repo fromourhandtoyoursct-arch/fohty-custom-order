@@ -5,7 +5,8 @@ import { getCatalog, getItemById, itemCategoryLabel, itemShapes, itemSizeGroup, 
 import type { SizeGroup } from '../lib/catalog';
 import { formatMoneyCents } from '../lib/money';
 import { csrfToken } from '../lib/csrf';
-import { readySetIds, readyLabel, readyTiming } from '../lib/ready-sets';
+import { readySetIds, readyLabel } from '../lib/ready-sets';
+import { readyTiming } from '../lib/shipping-timing';
 import type { CatalogItem, Env, HonoVars } from '../types';
 
 const product = new Hono<{ Bindings: Env; Variables: HonoVars }>();

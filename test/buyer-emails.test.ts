@@ -90,7 +90,10 @@ function giftOrder(orderId: string, extra: Record<string, string> = {}) {
   };
 }
 
-/** A shop cart order paid through our checkout (src/lib/checkout.ts), shipped by the chosen method. */
+/**
+ * A shop cart order paid through our checkout (src/lib/checkout.ts), shipped by the chosen method,
+ * its set line carrying the item id I1 as createCheckoutLink sends it.
+ */
 function setOrder(orderId: string, shipping: 'standard' | 'rush') {
   sql.prepare(`INSERT INTO carts (id, email) VALUES (?, ?)`).run(`cart-${orderId}`, BUYER);
   sql.prepare(`INSERT INTO checkout_attempts (idempotency_key, cart_id, cart_version, square_order_id, status) VALUES (?, ?, 1, ?, 'created')`)
@@ -98,7 +101,7 @@ function setOrder(orderId: string, shipping: 'standard' | 'rush') {
   orders[orderId] = {
     id: orderId, total_money: { amount: 4598, currency: 'USD' },
     line_items: [
-      { name: 'Ruby Set', catalog_object_id: 'VAR1', quantity: '1' },
+      { name: 'Ruby Set', catalog_object_id: 'VAR1', quantity: '1', metadata: { fothy_item_id: 'I1' } },
       { name: shipping === 'rush' ? 'Rush Shipping' : 'Standard Shipping', quantity: '1' },
     ],
     metadata: { fothy_cart_id: `cart-${orderId}`, fothy_attempt_id: `key-${orderId}`, fothy_shipping_method: shipping },
@@ -185,24 +188,33 @@ test('scheduled gift: shows the scheduled date and no delivery or tracking promi
   assert.ok(!/tracking|deliver|business day/i.test(m.html + m.text), 'no delivery or tracking promise');
 });
 
-// Catches: a set order without its set name or with the wrong shipping expectations.
-test('set order, standard shipping: the set name and the shipping line word for word', async () => {
+// Catches: a set order without its set name or with the wrong shipping expectations, and (#51) a
+// made-to-order set (no ready_sets row) promised the old 1 to 2 days.
+test('set order, standard shipping: the set name and the made-to-order shipping line word for word', async () => {
   setOrder('SET-1', 'standard');
   await paymentCompleted('SET-1');
   assert.equal(thankYous().length, 1);
   const m = thankYous()[0];
   assert.equal(m.subject, 'Thank you for your purchase');
-  for (const line of ['Hello Jordan, thank you for your purchase.', 'Your order ships within 1 to 2 business days after it is confirmed, then Standard Shipping delivers it in 3 to 7 business days. We will email you the tracking number once it ships.', 'Ruby Set, $45.98 paid']) {
+  for (const line of ['Hello Jordan, thank you for your purchase.', 'Ships in 3 to 5 business days, then delivered in 3 to 7 business days. We will email you the tracking number once it ships.', 'Ruby Set, $45.98 paid']) {
     assert.ok(m.html.includes(line), `html has: ${line}`);
     assert.ok(m.text?.includes(line), `text has: ${line}`);
   }
 });
 
-// Catches: a rush order told the standard 3 to 7 days instead of its chosen method.
-test('set order, rush shipping: the rush shipping line word for word', async () => {
+// Catches: a rush order told the standard timing instead of its chosen method, or "next business day".
+test('set order, rush shipping: the made-to-order rush line word for word', async () => {
   setOrder('SET-R', 'rush');
   await paymentCompleted('SET-R');
-  assert.ok(thankYous()[0].text?.includes('Your order ships within 1 to 2 business days after it is confirmed, then Rush Shipping delivers it the next business day. We will email you the tracking number once it ships.'));
+  assert.ok(thankYous()[0].text?.includes('We make yours first. Ships in 1 to 2 business days, priority delivery. We will email you the tracking number once it ships.'), thankYous()[0].text);
+});
+
+// Catches (#51): the thank-you ignoring the ready_sets switch, so a set on hand is told 3 to 5 days.
+test('set order of a Ready to ship set: the ready standard line word for word', async () => {
+  sql.prepare(`INSERT INTO ready_sets (item_id, ready, updated_at) VALUES ('I1', 1, 0)`).run();
+  setOrder('SET-READY', 'standard');
+  await paymentCompleted('SET-READY');
+  assert.ok(thankYous()[0].text?.includes('Ships in 2 to 3 business days, then delivered in 3 to 7 business days. We will email you the tracking number once it ships.'), thankYous()[0].text);
 });
 
 // Catches: a paid custom order told the ready-made 1 to 2 days instead of 3 to 5.

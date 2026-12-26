@@ -27,10 +27,11 @@ const KV: Record<string, unknown> = {
   },
   [`cart:${CART_ID}`]: { id: CART_ID, version: 1, created_at: 0, updated_at: 0, items: [{ variation_id: 'V1', qty: 1, added_at: 0 }] },
 };
+const DB = memoryDb();
 const ENV = {
   CACHE: { get: async (k: string) => KV[k] ?? null, put: async () => {} },
   // The bag and checkout pages read the bag's gift details from D1 (#25).
-  DB: memoryDb().db,
+  DB: DB.db,
   EMAIL_FROM_NAME: 'Fothy', SITE_ORIGIN: 'https://example.test',
 };
 const CTX = { waitUntil: () => {}, passThroughOnException: () => {} };
@@ -53,6 +54,20 @@ test('bag page with one $29.99 item shows Standard shipping $5.99, Total $35.98,
   assert.match(page, /<span>Standard shipping<\/span><span>\$5\.99<\/span>/);
   assert.match(page, /<span>Total<\/span><span>\$35\.98<\/span>/);
   assert.doesNotMatch(page, /free shipping/i);
+});
+
+// #51: catches the bag giving no timing, a made-to-order set (no ready_sets row) the ready timing,
+// or the bag not reading the Ready to ship switch once the studio turns it on.
+test('bag page Standard timing follows the set\'s Ready to ship switch', async () => {
+  const timing = async () => (await (await get('/', 'text/html')).text())
+    .match(/<span>Standard shipping<\/span><span>\$5\.99<\/span><\/div>\s*<p class="cart-side-hint" data-ship-timing>([^<]*)<\/p>/)?.[1];
+  assert.equal(await timing(), 'Ships in 3 to 5 business days, then delivered in 3 to 7 business days.');
+  DB.sql.prepare(`INSERT INTO ready_sets (item_id, ready, updated_at) VALUES ('I1', 1, 0)`).run();
+  try {
+    assert.equal(await timing(), 'Ships in 2 to 3 business days, then delivered in 3 to 7 business days.');
+  } finally {
+    DB.sql.prepare(`DELETE FROM ready_sets`).run();
+  }
 });
 
 // Issue #9: catches the bag page's hand-written note and guest checkout note printing an em dash.
@@ -146,10 +161,16 @@ test('checkout page shipping cards show and carry the shared SHIPPING_*_CENTS pr
   );
   assert.equal(res.status, 200);
   const page = await res.text();
-  for (const [method, cents, label] of [['standard', 700, '$7.00'], ['rush', 2000, '$20.00']] as const) {
+  // #51: the bag's one set has no ready_sets row, so each card carries the made-to-order timing
+  // from src/lib/shipping-timing.ts, not the old "Ships next business day".
+  for (const [method, cents, label, timing] of [
+    ['standard', 700, '$7.00', 'Ships in 3 to 5 business days, then delivered in 3 to 7 business days.'],
+    ['rush', 2000, '$20.00', 'We make yours first. Ships in 1 to 2 business days, priority delivery.'],
+  ] as const) {
     const card = page.match(new RegExp(`<div class="co-ship-card[^"]*" data-ship-choose="${method}"[^>]*>[\\s\\S]*?</div>`))?.[0] ?? '';
     assert.match(card, new RegExp(`data-ship-cents="${cents}"`), `${method} card: ${card}`);
     assert.ok(card.includes(`<p class="co-ship-price">${label}</p>`), `${method} card: ${card}`);
+    assert.ok(card.includes(`<p class="co-ship-desc">${timing}</p>`), `${method} card: ${card}`);
   }
 });
 

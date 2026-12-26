@@ -387,6 +387,13 @@ test('page: checkout step has the fine print; total is labelled before tax', asy
   assert.ok(!page.includes('Subtotal (+ tax)'));
 });
 
+// Catches (#51): the quiz's Rush line still saying "Ships next business day" for a set made by hand.
+test('page: the Rush shipping row has the made-to-order Rush line', async () => {
+  const page = await (await call('/')).text();
+  const rush = page.slice(page.indexOf('data-sq-ship="rush"'), page.indexOf('</button>', page.indexOf('data-sq-ship="rush"')));
+  assert.ok(rush.includes('<div class="sq-ship-sub">We make yours first. Ships in 1 to 2 business days, priority delivery.</div>'), rush);
+});
+
 // Catches: em dashes the customer reads on the quiz page (meta description, questions,
 // lone-dash cart placeholders) and in the text the script writes (profile, cart name).
 test('page and script: no em dash in what the customer reads', async () => {

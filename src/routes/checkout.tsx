@@ -9,6 +9,8 @@ import { csrfToken } from '../lib/csrf';
 import { loadCartGift, type GiftDetails } from '../lib/cart-gift';
 import { longDate } from '../lib/buyer-emails';
 import { formatMoneyCents } from '../lib/money';
+import { readySetIds } from '../lib/ready-sets';
+import { bagAllReady, shippingTiming } from '../lib/shipping-timing';
 import { STATE_ERROR, stateCode } from '../lib/us-states';
 import { stateLookupTag } from '../views/us-states';
 import type { Env, HonoVars } from '../types';
@@ -102,6 +104,7 @@ checkout.get('/', async (c) => {
   const account = mode === 'signin' && signedIn;
   if (mode === 'guest' || account) {
     const heading = account ? 'Checkout · Signed in' : 'Checkout · Guest';
+    const timing = shippingTiming(bagAllReady(hydrated.lines, await readySetIds(c.env.DB)));
     const errorCode = String(c.req.query('error') ?? '');
     const errorField = String(c.req.query('field') ?? '');
     const errorMsg = errorMessageFor(errorCode);
@@ -196,12 +199,12 @@ checkout.get('/', async (c) => {
                         <div class="co-ship-card on" data-ship-choose="standard" data-ship-cents="${SHIPPING_STANDARD_CENTS}" tabindex="0" role="button" aria-pressed="true">
                           <h4>Standard Shipping</h4>
                           <p class="co-ship-price">${formatMoneyCents(SHIPPING_STANDARD_CENTS)}</p>
-                          <p class="co-ship-desc">Delivered in 3 to 7 business days.</p>
+                          <p class="co-ship-desc">${timing.standard}</p>
                         </div>
                         <div class="co-ship-card" data-ship-choose="rush" data-ship-cents="${SHIPPING_RUSH_CENTS}" tabindex="0" role="button" aria-pressed="false">
                           <h4>Rush Shipping</h4>
                           <p class="co-ship-price">${formatMoneyCents(SHIPPING_RUSH_CENTS)}</p>
-                          <p class="co-ship-desc">Ships next business day, priority delivery.</p>
+                          <p class="co-ship-desc">${timing.rush}</p>
                         </div>
                       </div>
                       <div class="co-step-nav-row">

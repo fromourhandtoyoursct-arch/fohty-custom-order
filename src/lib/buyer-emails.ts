@@ -3,8 +3,9 @@
  * from the payment webhook (src/routes/webhooks-square.ts), with what happens next:
  *   - Gift a Set / Gift a Subscription (order metadata fothy_kind gift_set / gift_subscription):
  *     that the recipient's gift card email is coming (or its scheduled date), the gift and amount.
- *   - Ready-made set order (a shop cart checkout in checkout_attempts): the set names and
- *     the shipping line for the chosen method.
+ *   - Set order (a shop cart checkout in checkout_attempts): the set names and the shipping
+ *     timing for the chosen method (src/lib/shipping-timing.ts): the ready timing when every set
+ *     is switched to Ready to ship in ready_sets, one of each, else the made-to-order timing.
  *   - Custom order (order metadata fothy_kind custom_order, set on the pay link the studio makes
  *     on /admin/orders, src/lib/custom-orders.ts): a confirmed one gets #26's approved paid wording
  *     with its ship-by date; one paid through the older hand-made link, the 3 to 5 business days line.
@@ -18,7 +19,9 @@ import { alertFirstName } from './alerts';
 import { escapeAttr, escapeHtml, sendEmail } from './email';
 import { firstWord, parseDeliverOn } from './gift-delivery';
 import { formatMoneyCents } from './money';
+import { readySetIds } from './ready-sets';
 import { safeLog } from './redact';
+import { bagAllReady, shippingTiming } from './shipping-timing';
 import { squareFetch, SquareApiError } from './square';
 import { QUIZ_CART_PREFIX } from './style-quiz-orders';
 import { easternDate } from './version';
@@ -40,7 +43,7 @@ interface SquareOrderPayload {
   order?: {
     metadata?: Record<string, string>;
     total_money?: { amount?: number; currency?: string };
-    line_items?: Array<{ name?: string; catalog_object_id?: string; base_price_money?: { amount?: number } }>;
+    line_items?: Array<{ name?: string; catalog_object_id?: string; quantity?: string; metadata?: Record<string, string>; base_price_money?: { amount?: number } }>;
     fulfillments?: Array<{ shipment_details?: { recipient?: { display_name?: string } } }>;
   };
 }
@@ -56,6 +59,8 @@ interface ThankYouContent {
   scheduledOn: string | null;
   setNames: string[];
   shippingMethod: 'standard' | 'rush';
+  /** Every set in the order is Ready to ship (bagAllReady). */
+  allReady: boolean;
   amountCents: number | null;
   currency: string;
   receiptUrl: string;
@@ -105,6 +110,13 @@ export async function sendBuyerThankYou(env: Env, payment: PaidPayment, now: Dat
   }
 
   const deliverOn = kind === 'gift' ? parseDeliverOn((meta['gift_deliver_on'] ?? '').slice(0, 20)) : null;
+  // Catalog lines are the sets; the shipping line has no catalog object. Each carries its item id
+  // from createCheckoutLink (src/lib/checkout.ts); a line without one is made to order.
+  const setLines = (order.line_items ?? []).filter((l) => l.catalog_object_id);
+  const allReady = kind === 'set' && bagAllReady(
+    setLines.map((l) => ({ item_id: l.metadata?.['fothy_item_id'] ?? '', qty: Number(l.quantity) })),
+    await readySetIds(env.DB),
+  );
   const content: ThankYouContent = {
     kind,
     orderId,
@@ -114,9 +126,9 @@ export async function sendBuyerThankYou(env: Env, payment: PaidPayment, now: Dat
     recipientFirstName: kind === 'gift' ? alertFirstName(meta['gift_recipient_name']) : '',
     giftLabel: meta['fothy_kind'] === 'gift_subscription' ? 'Gift a Subscription' : 'Gift a Set',
     scheduledOn: deliverOn !== null && deliverOn > easternDate(now) ? deliverOn : null,
-    // Catalog lines are the sets; the shipping line has no catalog object.
-    setNames: (order.line_items ?? []).filter((l) => l.catalog_object_id && l.name).map((l) => l.name as string),
+    setNames: setLines.filter((l) => l.name).map((l) => l.name as string),
     shippingMethod: meta['fothy_shipping_method'] === 'rush' ? 'rush' : 'standard',
+    allReady,
     amountCents: typeof order.total_money?.amount === 'number' ? order.total_money.amount : null,
     currency: order.total_money?.currency ?? 'USD',
     receiptUrl: payment.receipt_url ?? '',
@@ -162,10 +174,7 @@ function expectationLines(c: ThankYouContent): string[] {
   if (c.kind === 'custom') {
     return ['Your custom set ships within 3 to 5 business days after your order is confirmed. We will email you the tracking number once it ships.'];
   }
-  const transit = c.shippingMethod === 'rush'
-    ? 'then Rush Shipping delivers it the next business day'
-    : 'then Standard Shipping delivers it in 3 to 7 business days';
-  return [`Your order ships within 1 to 2 business days after it is confirmed, ${transit}. We will email you the tracking number once it ships.`];
+  return [`${shippingTiming(c.allReady)[c.shippingMethod]} We will email you the tracking number once it ships.`];
 }
 
 /** What they bought: the gift and its amount, or the set names; with the amount paid. */

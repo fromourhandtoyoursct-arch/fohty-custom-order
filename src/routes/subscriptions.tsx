@@ -8,6 +8,7 @@ import { squareFetch } from '../lib/square';
 import { ensureUserHasSquareCustomer } from '../lib/customers';
 import { sha256Hex } from '../lib/crypto';
 import { formatMoneyCents } from '../lib/money';
+import { shippingTiming, SUBSCRIPTIONS_SHIPPING_NOTE } from '../lib/shipping-timing';
 import { INVALID_EMAIL, sendEmail } from '../lib/email';
 import { alertFirstName, sendStudioAlert } from '../lib/alerts';
 import { saveContactMessage } from '../lib/contact-messages';
@@ -162,10 +163,10 @@ subs.get('/', async (c) => {
                 <div class="subs-info-card subs-info-card-static">
                   <h4>Rush Shipping</h4>
                   <p class="subs-info-price">$14.99</p>
-                  <p>Ships next business day, priority delivery.</p>
+                  <p>${shippingTiming(true).rush}</p>
                 </div>
               </div>
-              <p class="subs-info-note">Ready-made sets ship within 1 to 2 business days after your order is confirmed. Custom orders ship within 3 to 5 business days. All orders receive tracking information via email once shipped. You'll choose your shipping speed at checkout.</p>
+              <p class="subs-info-note">${SUBSCRIPTIONS_SHIPPING_NOTE} Custom orders ship within 3 to 5 business days. All orders receive tracking information via email once shipped. You'll choose your shipping speed at checkout.</p>
             </div>
 
             <div class="subs-info" id="returns">

@@ -170,9 +170,12 @@ export async function createCheckoutLink(
     gift,
     cartId: cart.id,
     cartVersion: cart.version,
+    // fothy_item_id: Square's order lines name only the variation, and the paid thank-you's
+    // shipping timing reads the set's Ready to ship switch by item id (src/lib/buyer-emails.ts).
     lineItems: hydrated.lines.map((l) => ({
       catalog_object_id: l.variation_id,
       quantity: String(l.qty),
+      ...(l.item_id ? { metadata: { fothy_item_id: l.item_id } } : {}),
     })),
     currency: hydrated.lines[0]?.currency || 'USD',
   });
