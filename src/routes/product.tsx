@@ -1,12 +1,20 @@
 import { Hono } from 'hono';
 import { html } from 'hono/html';
 import { BRAND_NAME, Layout } from '../views/layout';
-import { getCatalog, getItemById, itemCategoryLabel, itemShapes, primaryImageUrl } from '../lib/catalog';
+import { getCatalog, getItemById, itemCategoryLabel, itemShapes, itemSizeGroup, primaryImageUrl } from '../lib/catalog';
+import type { SizeGroup } from '../lib/catalog';
 import { formatMoneyCents } from '../lib/money';
 import { csrfToken } from '../lib/csrf';
 import type { CatalogItem, Env, HonoVars } from '../types';
 
 const product = new Hono<{ Bindings: Env; Variables: HonoVars }>();
+
+/** The check mark size line: a Petite or Kids set's own, else the full XS through XL set. */
+const SIZE_LINES: Record<SizeGroup | 'All', string> = {
+  Petite: 'Petite, for teens.',
+  Kids: 'Kids, for pre-teens.',
+  All: 'All sizes XS through XL included.',
+};
 
 product.get('/:id', async (c) => {
   const snap = await getCatalog(c.env, { waitUntil: c.executionCtx.waitUntil.bind(c.executionCtx) });
@@ -98,7 +106,7 @@ product.get('/:id', async (c) => {
                   <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="#96c8aa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M3 8.5l3 3 7-7"></path>
                   </svg>
-                  <span>All sizes XS through XL included.</span>
+                  <span>${SIZE_LINES[itemSizeGroup(item) ?? 'All']}</span>
                 </p>
 
                 <form class="pdp-addrow" method="post" action="/cart/add" data-cart-form>

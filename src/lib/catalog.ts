@@ -363,6 +363,27 @@ export function itemLengths(snap: CatalogSnapshot, item: CatalogItem): string[] 
   return itemOptions(snap, item, SHOP_LENGTHS);
 }
 
+export type SizeGroup = 'Petite' | 'Kids';
+
+/** Sets in a size group whose Square name lacks the group's word (names in Square do not change). */
+const SIZE_GROUP_IDS: Record<string, SizeGroup> = {
+  GFWPN5OPNCJ4GFRLTG65WVWY: 'Petite', // Blue Denim w Cherries
+  HLHKSHC3JDFSVNEITNNEXCFS: 'Petite', // St. Patty's Luck
+  O22V2BTTN55J6SHTPXURFMAA: 'Kids', // Ice Cream Sprinkles
+  EQOXDDHZGD5BD62IYAEXCRZ3: 'Kids', // Mocha Ghosts & Webs Square
+};
+
+/**
+ * The item's size group (issue #44): Petite when its name has the whole word Petite or
+ * Petites, Kids when it has Kids or Kid, in any letter case, or when its id is on
+ * SIZE_GROUP_IDS; null for every other set. "Competite" and "Kidsy" are in neither.
+ */
+export function itemSizeGroup(item: Pick<CatalogItem, 'id' | 'name'>): SizeGroup | null {
+  if (/\bpetites?\b/i.test(item.name)) return 'Petite';
+  if (/\bkids?\b/i.test(item.name)) return 'Kids';
+  return SIZE_GROUP_IDS[item.id] ?? null;
+}
+
 /**
  * The category name the product page labels the item with: its first category that
  * is not Market Street Creatives inventory. Null (no label) when it has only those;

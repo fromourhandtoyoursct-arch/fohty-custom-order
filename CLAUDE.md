@@ -151,7 +151,7 @@ Background: #3d6b4f
 - Category label, product name, price, description
 - "Shape: [name]" text line
 - "Want this design in a different shape? Design it custom." link to /custom-order
-- Checkmark + "All sizes XS through XL included."
+- Checkmark + size line: "Petite, for teens." on a Petite set, "Kids, for pre-teens." on a Kids set (`itemSizeGroup` in src/lib/catalog.ts), else "All sizes XS through XL included."
 - Quantity selector + "Add to Bag" button
 - Expandable sections: How to Apply (7 steps, open by default), How to Remove (6 steps, collapsed), Nail Care Tips (4 items, collapsed)
 - NO star ratings, NO reviews, NO shape selector grid, NO size selector

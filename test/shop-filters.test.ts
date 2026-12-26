@@ -34,6 +34,10 @@ const SNAPSHOT = {
     item('GOLD', 'Gold Sparkle', ['I4'], ['LONG', 'SUMMER', 'STILETTO', 'HOLIDAY']),
     // An in-person-only Square item that Square still marks ecom VISIBLE (issue #10).
     item('CONSULT', 'Heather -Booth Merch Consult', ['I4'], ['SUMMER']),
+    // Size groups (issue #44): Petite by its listed id (no "Petite" in the name, so not
+    // Short either), Kids by the word in its name.
+    item('GFWPN5OPNCJ4GFRLTG65WVWY', 'Cherry Denim', ['I4'], ['SUMMER']),
+    item('KIDS1', 'Kids Rainbow', ['I4'], ['SUMMER']),
   ],
   categories: [
     category('MSC', 'MSC Inventory'), category('SUMMER', 'Summer'), category('LONG', 'Long'),
@@ -109,6 +113,20 @@ test('the product page shows no label for an MSC category and keeps other catego
   assert.doesNotMatch(blue, /MSC|Market Street/i, 'GET /BLUE');
   assert.doesNotMatch(blue, /pdp-category/, 'GET /BLUE');
   assert.match(await page(product, '/PINK'), /<p class="pdp-category">SUMMER<\/p>/, 'GET /PINK');
+});
+
+// Bug (#44 D4): every product page said "All sizes XS through XL included.", which is not
+// true of Petite and Kids sets; the GOLD case catches a fix that drops the line elsewhere.
+test('a Petite and a Kids page have their own size line and no XS through XL line; other sets keep it', async () => {
+  const line = (text: string) => new RegExp(`<p class="pdp-spec-included">\\s*<svg[\\s\\S]*?</svg>\\s*<span>${text}</span>\\s*</p>`);
+  const xl = /All sizes XS through XL included\./;
+  const petite = await page(product, '/GFWPN5OPNCJ4GFRLTG65WVWY');
+  assert.match(petite, line('Petite, for teens\\.'), 'GET /product/GFWPN5OPNCJ4GFRLTG65WVWY');
+  assert.doesNotMatch(petite, xl, 'GET /product/GFWPN5OPNCJ4GFRLTG65WVWY');
+  const kids = await page(product, '/KIDS1');
+  assert.match(kids, line('Kids, for pre-teens\\.'), 'GET /product/KIDS1');
+  assert.doesNotMatch(kids, xl, 'GET /product/KIDS1');
+  assert.match(await page(product, '/GOLD'), line('All sizes XS through XL included\\.'), 'GET /product/GOLD');
 });
 
 // Bug: /catalog/<MSC id> printed "MSC Inventory" as its title and heading, and the sitemap linked it.
