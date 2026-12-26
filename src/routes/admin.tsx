@@ -16,7 +16,9 @@ import { formatMoneyCents } from '../lib/money';
 import { unpaidGiftPurchases, type UnpaidGift } from '../lib/gift-purchases';
 import { confirmCustomOrder, ensureCustomOrdersTable, readBrief } from '../lib/custom-orders';
 import { longDate } from '../lib/buyer-emails';
-import type { Env, HonoVars } from '../types';
+import { getCatalog, getItemById, primaryImageUrl } from '../lib/catalog';
+import { readyLabel, readySetIds, setReady } from '../lib/ready-sets';
+import type { CatalogItem, CatalogSnapshot, Env, HonoVars } from '../types';
 
 const admin = new Hono<{ Bindings: Env; Variables: HonoVars }>();
 
@@ -170,6 +172,7 @@ admin.get('/orders', async (c) => {
             <button type="submit" class="btn btn-secondary btn-sm">Filter</button>
             <a class="btn btn-secondary btn-sm" href="${filter ? `/admin/orders.xlsx?status=${filter}` : '/admin/orders.xlsx'}" download>Download to Excel</a>
             <a class="btn btn-secondary btn-sm" href="/admin/instagram">Instagram posts</a>
+            <a class="btn btn-secondary btn-sm" href="/admin/sets">Ready sets</a>
           </form>
           ${orders.length === 0
             ? html`<p class="adm-empty">No orders yet</p>`
@@ -311,7 +314,7 @@ admin.get('/instagram', async (c) => {
           ${state.captionsSent === false
             ? html`<p class="adm-empty">Instagram did not send captions, so events are not spotted automatically. Use Hide.</p>` : ''}
           <p class="adm-empty">${state.lastGoodAt === null ? 'No good sync yet.' : `Last good sync: ${formatEastern(new Date(state.lastGoodAt))}`}</p>
-          <p><a href="/admin/orders">Back to orders</a></p>
+          <p><a href="/admin/orders">Back to orders</a> · <a href="/admin/sets">Ready sets</a></p>
           ${posts.length === 0
             ? html`<p class="adm-empty">No posts saved yet</p>`
             : posts.map((p) => renderPost(p, token))}
@@ -333,6 +336,85 @@ admin.post('/instagram/:id', async (c) => {
   if (!(await isStudioUser(c.env.DB, c.get('user_id')))) return c.notFound();
   if (!(await setPostChoice(c.env.DB, c.req.param('id'), choice))) return c.notFound();
   return c.redirect('/admin/instagram', 303);
+});
+
+/** The /admin/sets address that keeps the search text `q`. */
+function setsPath(q: string): string {
+  return q ? `/admin/sets?q=${encodeURIComponent(q)}` : '/admin/sets';
+}
+
+function renderSet(item: CatalogItem, snap: CatalogSnapshot, ready: boolean, token: string, q: string) {
+  const img = primaryImageUrl(snap, item);
+  return html`<article class="adm-order adm-ig-post">
+        ${img === null ? html`<span class="adm-ig-nopic">No picture</span>` : html`<img src="${img}" alt="" loading="lazy">`}
+        <div>
+          <p class="adm-ig-caption">${item.name}</p>
+          <p class="adm-ig-state">${readyLabel(ready)}</p>
+          <form class="adm-status" method="post" action="/admin/sets/${encodeURIComponent(item.id)}">
+            <input type="hidden" name="_csrf" value="${token}">
+            <input type="hidden" name="ready" value="${ready ? '0' : '1'}">
+            <input type="hidden" name="q" value="${q}">
+            <button type="submit" class="btn btn-secondary btn-sm" aria-pressed="${ready ? 'true' : 'false'}">Ready to ship: ${ready ? 'On' : 'Off'}</button>
+          </form>
+        </div>
+      </article>`;
+}
+
+/**
+ * GET /admin/sets (#51): every set the site shows, in name order, with its photo, name, label and a
+ * Ready to ship On or Off button, a search box (?q=, by name) and the count of ready sets.
+ * Anyone but the studio gets the plain 404.
+ */
+admin.get('/sets', async (c) => {
+  if (!(await isStudioUser(c.env.DB, c.get('user_id')))) return c.notFound();
+  const [snap, ready] = await Promise.all([
+    getCatalog(c.env, { waitUntil: c.executionCtx.waitUntil.bind(c.executionCtx) }),
+    readySetIds(c.env.DB),
+  ]);
+  const q = String(c.req.query('q') ?? '').trim().slice(0, 100);
+  const sets = [...snap.items].sort((a, b) => a.name.localeCompare(b.name));
+  const shown = q ? sets.filter((s) => s.name.toLowerCase().includes(q.toLowerCase())) : sets;
+  const readyCount = sets.filter((s) => ready.has(s.id)).length;
+  const token = csrfToken(c);
+  c.header('Cache-Control', 'no-store');
+  return c.html(
+    Layout({
+      c,
+      title: 'Ready sets',
+      children: html`<section class="adm-page">
+        <div class="wrap">
+          <h1 class="adm-title">Ready sets</h1>
+          <p class="adm-empty">${readyCount} of ${sets.length} ${sets.length === 1 ? 'set' : 'sets'} ready to ship</p>
+          <form class="adm-filter" method="get" action="/admin/sets">
+            <label>Search <input type="search" name="q" value="${q}"></label>
+            <button type="submit" class="btn btn-secondary btn-sm">Search</button>
+            <a class="btn btn-secondary btn-sm" href="/admin/orders">Custom orders</a>
+            <a class="btn btn-secondary btn-sm" href="/admin/instagram">Instagram posts</a>
+          </form>
+          ${shown.length === 0
+            ? html`<p class="adm-empty">${q ? 'No sets match' : 'No sets on the site'}</p>`
+            : shown.map((s) => renderSet(s, snap, ready.has(s.id), token, q))}
+        </div>
+      </section>`,
+    })
+  );
+});
+
+/**
+ * POST /admin/sets/:id: the studio's Ready to ship On (ready=1) or Off (ready=0) on one set (CSRF
+ * checked by the site-wide middleware), then back to the page under the same search. Anyone but
+ * the studio, another ready value, or a set the site does not show gets the plain 404.
+ */
+admin.post('/sets/:id', async (c) => {
+  const form = await c.req.parseBody();
+  if (form.ready !== '0' && form.ready !== '1') return c.notFound();
+  if (!(await isStudioUser(c.env.DB, c.get('user_id')))) return c.notFound();
+  const snap = await getCatalog(c.env, { waitUntil: c.executionCtx.waitUntil.bind(c.executionCtx) });
+  const item = getItemById(snap, c.req.param('id'));
+  if (!item) return c.notFound();
+  await setReady(c.env.DB, item.id, form.ready === '1');
+  const q = typeof form.q === 'string' ? form.q.trim().slice(0, 100) : '';
+  return c.redirect(setsPath(q), 303);
 });
 
 /** GET /admin/orders/photo/:ref/:n: one saved photo, full size, for the studio only. */

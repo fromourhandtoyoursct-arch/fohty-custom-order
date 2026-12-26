@@ -4,6 +4,7 @@ import { Layout } from '../views/layout';
 import { ProductCard } from '../views/components/product-card';
 import { consultationLine } from '../lib/consultation';
 import { formatMoneyCents } from '../lib/money';
+import { readySetIds } from '../lib/ready-sets';
 import { HIDDEN_FILTER_SHAPES, SHOP_LENGTHS, SHOP_SHAPES, getCatalog, getCategoryById, isHiddenCategory, itemLengths, itemShapes, itemSizeGroup, itemsInCategory, type SizeGroup } from '../lib/catalog';
 import type { Env, HonoVars } from '../types';
 
@@ -51,6 +52,7 @@ function filterPills(rowLabel: string, options: string[], paramName: string, cur
 
 catalog.get('/', async (c) => {
   const snap = await getCatalog(c.env, { waitUntil: c.executionCtx.waitUntil.bind(c.executionCtx) });
+  const ready = await readySetIds(c.env.DB);
   const q = String(c.req.query('q') ?? '').trim().slice(0, 100);
   const shape = String(c.req.query('shape') ?? '').trim().slice(0, 32);
   const length = String(c.req.query('length') ?? '').trim().slice(0, 32);
@@ -104,7 +106,7 @@ catalog.get('/', async (c) => {
                   <a class="btn btn-secondary btn-sm" href="/catalog">Clear filters</a>
                 </div>`
               : html`<div class="cgrid">
-                  ${filtered.map((it) => ProductCard({ item: it, snap }))}
+                  ${filtered.map((it) => ProductCard({ item: it, snap, ready: ready.has(it.id) }))}
                   <div class="shop-soon-card">
                     <span>More being made by hand soon.</span>
                   </div>
@@ -155,6 +157,7 @@ catalog.get('/:categoryId', async (c) => {
     );
   }
   const items = itemsInCategory(snap, cat.id);
+  const ready = await readySetIds(c.env.DB);
 
   return c.html(
     Layout({
@@ -170,7 +173,7 @@ catalog.get('/:categoryId', async (c) => {
             ${items.length === 0
               ? html`<p class="empty-state">No products in this category right now.</p>`
               : html`<div class="cgrid">
-                  ${items.map((it) => ProductCard({ item: it, snap }))}
+                  ${items.map((it) => ProductCard({ item: it, snap, ready: ready.has(it.id) }))}
                 </div>`}
             <p style="margin-top: 48px;"><a href="/catalog">← All sets</a></p>
           </div>

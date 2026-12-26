@@ -20,7 +20,7 @@ const decode = (s: string) => s
 
 // Bug: a double-escaped name decodes to `A &amp; B &quot;C&quot;`; a raw `"` in it would end the attribute early.
 test('card attributes decode to the exact set name with no attribute breakout', async () => {
-  const out = String(await ProductCard({ item, snap }));
+  const out = String(await ProductCard({ item, snap, ready: false }));
   const values = [...out.matchAll(/ (data-product-name|alt)="([^"]*)"/g)];
   assert.deepEqual(values.map((m) => m[1]), ['data-product-name', 'alt', 'data-product-name']);
   for (const [, attr, raw] of values) {

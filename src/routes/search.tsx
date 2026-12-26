@@ -3,6 +3,7 @@ import { html } from 'hono/html';
 import { Layout } from '../views/layout';
 import { ProductCard } from '../views/components/product-card';
 import { getCatalog } from '../lib/catalog';
+import { readySetIds } from '../lib/ready-sets';
 import type { Env, HonoVars } from '../types';
 
 const search = new Hono<{ Bindings: Env; Variables: HonoVars }>();
@@ -21,6 +22,7 @@ search.get('/', async (c) => {
   const snap = await getCatalog(c.env, { waitUntil: c.executionCtx.waitUntil.bind(c.executionCtx) });
   const q = String(c.req.query('q') ?? '').trim().slice(0, 100);
   const results = q ? snap.items.filter((it) => matches(it, q)) : [];
+  const ready = await readySetIds(c.env.DB);
 
   return c.html(
     Layout({
@@ -53,7 +55,7 @@ search.get('/', async (c) => {
                   </div>`
                 : html`<p class="search-page-count">${results.length} ${results.length === 1 ? 'set' : 'sets'} found.</p>
                   <div class="cgrid">
-                    ${results.map((it) => ProductCard({ item: it, snap }))}
+                    ${results.map((it) => ProductCard({ item: it, snap, ready: ready.has(it.id) }))}
                   </div>`}
           </div>
         </section>`,

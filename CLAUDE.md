@@ -100,6 +100,7 @@ Logo + "From Our Hand To Yours" | Our Story | Shop | Made For You, Monthly | Cus
 12. **/consultation** — Free Consultation (button to the Calendly booking page; not found while CONSULTATION_URL is empty or not an https://calendly.com/ address)
 13. **/petite-nails**: Petite Nails, the Petite sets (`itemSizeGroup` in src/lib/catalog.ts) in the Shop grid and order, with no filter rows and no Market Street note (src/routes/size-groups.tsx)
 14. **/kids-nails**: Kids Nails, the Kids sets, as /petite-nails
+15. **/admin/sets**: Ready sets, for the studio account only (everyone else gets the plain 404), linked beside Custom orders and Instagram posts: every set the site shows, in name order, with its photo, name and a "Ready to ship" On/Off button, a search box by name and the count of ready sets. Plain forms with CSRF, no JavaScript needed. Saved in `ready_sets` (src/lib/ready-sets.ts); a set with no row is made to order
 
 ### Footer (centered, single column, every page)
 Background: #3d6b4f
@@ -149,6 +150,7 @@ Background: #3d6b4f
 - Inactive pill: transparent, sage border and text
 - Filters must be functional (filter by Square product tags/categories)
 - Product grid with end-of-grid placeholder card
+- Each set's card shows "Ready to ship" (switched on at /admin/sets) or "Made to order" under the price, small, in sage and Jost (`readyLabel` in src/lib/ready-sets.ts); the same on /search, category and size pages
 - Note at the bottom, after the grid, with any filter (also when no sets match): heading "Shop with us in person", text "Find our press-on nails at Market Street Creatives, 100 Lawton Street, Torrington, Connecticut." with "Market Street Creatives" linking to https://marketstreetcreatives.ricoconsign.com/ in a new tab (rel noopener). Only on /catalog, not on category pages or /search
 - NO old category pill bar (Almond, Coffin, Bridal, Holiday, Everyday): this was removed permanently
 
@@ -158,6 +160,7 @@ Background: #3d6b4f
 - "Shape: [name]" text line
 - "Want this design in a different shape? Design it custom." link to /custom-order
 - Checkmark + size line: "Petite, for teens." on a Petite set, "Kids, for pre-teens." on a Kids set (`itemSizeGroup` in src/lib/catalog.ts), else "All sizes XS through XL included."
+- Under the size line, small in sage and Jost: "Ready to ship" with "Ships in 2 to 3 business days." for a set switched on at /admin/sets, else "Made to order" with "Made by hand for you. Ships in 3 to 5 business days." (src/lib/ready-sets.ts). Gift cards, custom orders and monthly plans get no label; the product structured data does not change
 - Quantity selector + "Add to Bag" button
 - Expandable sections: How to Apply (7 steps, open by default), How to Remove (6 steps, collapsed), Nail Care Tips (4 items, collapsed)
 - NO star ratings, NO reviews, NO shape selector grid, NO size selector

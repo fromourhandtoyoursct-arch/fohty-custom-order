@@ -7,6 +7,7 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { build } from 'esbuild';
+import { memoryDb } from './helpers/memory-db.ts';
 
 type App = { request: (path: string, init: RequestInit, env: object, ctx: object) => Promise<Response> };
 let catalog: App;
@@ -70,7 +71,8 @@ async function request(app: App, path: string, vars: object = {}): Promise<Respo
   // A fresh fetchedAt keeps getCatalog on the cached snapshot (no Square call).
   const snap = { ...SNAPSHOT, fetchedAt: Date.now() };
   const kv = { get: async (key: string) => (key === 'catalog:current' ? snap : null), put: async () => undefined, delete: async () => undefined };
-  const env = { CACHE: kv, SESSIONS: kv, SITE_ORIGIN: 'https://example.test', SQUARE_LOCATION_ID: 'L1', ...vars };
+  // The shop pages read the Ready to ship switches (ready_sets) from D1.
+  const env = { DB: memoryDb().db, CACHE: kv, SESSIONS: kv, SITE_ORIGIN: 'https://example.test', SQUARE_LOCATION_ID: 'L1', ...vars };
   return app.request(path, {}, env, { waitUntil: () => undefined, passThroughOnException() {} });
 }
 

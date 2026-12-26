@@ -1,9 +1,11 @@
 import { html } from 'hono/html';
 import { formatMoneyCents } from '../../lib/money';
 import { primaryImageUrl, startingPriceCents } from '../../lib/catalog';
+import { readyLabel } from '../../lib/ready-sets';
 import type { CatalogItem, CatalogSnapshot } from '../../types';
 
-export function ProductCard({ item, snap }: { item: CatalogItem; snap: CatalogSnapshot }) {
+/** One set in a grid; ready is the studio's Ready to ship switch for it (src/lib/ready-sets.ts readySetIds). */
+export function ProductCard({ item, snap, ready }: { item: CatalogItem; snap: CatalogSnapshot; ready: boolean }) {
   const img = primaryImageUrl(snap, item);
   const startPrice = startingPriceCents(item);
   const url = `/product/${encodeURIComponent(item.id)}`;
@@ -28,7 +30,10 @@ export function ProductCard({ item, snap }: { item: CatalogItem; snap: CatalogSn
     </div>
     <div class="product-card-body">
       <h3 class="product-card-name">${item.name}</h3>
-      <div class="product-card-price">${priceLabel}</div>
+      <div class="product-card-meta">
+        <div class="product-card-price">${priceLabel}</div>
+        <p class="product-card-ready">${readyLabel(ready)}</p>
+      </div>
     </div>
   </a>
 </article>`;

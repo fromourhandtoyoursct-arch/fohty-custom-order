@@ -33,7 +33,8 @@ const CATALOG = {
     ],
   }],
 };
-const CATALOG_ENV = { ...ENV, CACHE: { get: async (k: string) => (k === 'catalog:current' ? CATALOG : null), put: async () => {} } };
+// The shop pages read the Ready to ship switches (ready_sets) from D1.
+const CATALOG_ENV = { ...ENV, DB: memoryDb().db, CACHE: { get: async (k: string) => (k === 'catalog:current' ? CATALOG : null), put: async () => {} } };
 
 before(async () => {
   const out = await build({

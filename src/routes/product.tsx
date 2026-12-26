@@ -5,6 +5,7 @@ import { getCatalog, getItemById, itemCategoryLabel, itemShapes, itemSizeGroup, 
 import type { SizeGroup } from '../lib/catalog';
 import { formatMoneyCents } from '../lib/money';
 import { csrfToken } from '../lib/csrf';
+import { readySetIds, readyLabel, readyTiming } from '../lib/ready-sets';
 import type { CatalogItem, Env, HonoVars } from '../types';
 
 const product = new Hono<{ Bindings: Env; Variables: HonoVars }>();
@@ -30,6 +31,7 @@ product.get('/:id', async (c) => {
     );
   }
 
+  const ready = (await readySetIds(c.env.DB)).has(item.id);
   const primary = primaryImageUrl(snap, item);
   const otherImages = item.imageIds
     .map((id) => snap.imageById[id])
@@ -108,6 +110,8 @@ product.get('/:id', async (c) => {
                   </svg>
                   <span>${SIZE_LINES[itemSizeGroup(item) ?? 'All']}</span>
                 </p>
+                <p class="pdp-ready">${readyLabel(ready)}</p>
+                <p class="pdp-ready-timing">${readyTiming(ready)}</p>
 
                 <form class="pdp-addrow" method="post" action="/cart/add" data-cart-form>
                   <input type="hidden" name="_csrf" value="${csrfToken(c)}">

@@ -3,6 +3,7 @@ import { html } from 'hono/html';
 import { Layout } from '../views/layout';
 import { ProductCard } from '../views/components/product-card';
 import { getCatalog, itemSizeGroup, type SizeGroup } from '../lib/catalog';
+import { readySetIds } from '../lib/ready-sets';
 import type { Env, HonoVars } from '../types';
 
 const sizeGroups = new Hono<{ Bindings: Env; Variables: HonoVars }>();
@@ -26,6 +27,7 @@ for (const p of SIZE_GROUP_PAGES) {
     const snap = await getCatalog(c.env, { waitUntil: c.executionCtx.waitUntil.bind(c.executionCtx) });
     // The group's sets in /catalog's order, then /catalog's end card, alone when the group has none.
     const items = snap.items.filter((it) => itemSizeGroup(it) === p.group);
+    const ready = await readySetIds(c.env.DB);
     return c.html(
       Layout({
         c,
@@ -39,7 +41,7 @@ for (const p of SIZE_GROUP_PAGES) {
                 <p class="sub">${p.sub}</p>
               </div>
               <div class="cgrid">
-                ${items.map((it) => ProductCard({ item: it, snap }))}
+                ${items.map((it) => ProductCard({ item: it, snap, ready: ready.has(it.id) }))}
                 <div class="shop-soon-card">
                   <span>More being made by hand soon.</span>
                 </div>
