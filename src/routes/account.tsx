@@ -6,7 +6,7 @@ import { csrfToken } from '../lib/csrf';
 import { squareFetch } from '../lib/square';
 import { formatMoneyCents } from '../lib/money';
 import { ensureCustomOrdersTable } from '../lib/custom-orders';
-import { customOrderStatusLabel, orderStatus } from '../lib/admin';
+import { customOrderStatusLabel, orderStatus, type OrderStatus } from '../lib/admin';
 import { requireAuth } from '../middleware/auth';
 import { pauseSubscription, resumeSubscription, cancelSubscription, retrieveSubscription } from '../lib/subscriptions';
 import { TIER_DATA } from '../lib/style-quiz-orders';
@@ -29,6 +29,47 @@ async function paidQuizOrders(db: D1Database, userId: number, email: string): Pr
        ORDER BY created_at DESC`
   ).bind(userId, email.toLowerCase()).all<PaidQuizOrder>();
   return rows.results ?? [];
+}
+
+interface CustomOrder { id: string; status: string; brief_json: string; created_at: number; square_order_id: string | null }
+
+/** This customer's custom orders, newest first: their own rows, and a row saved with no user_id
+ *  under the account's email (as paidQuizOrders reads them). */
+async function customOrders(db: D1Database, userId: number, email: string): Promise<CustomOrder[]> {
+  await ensureCustomOrdersTable(db);
+  const rows = await db.prepare(
+    `SELECT id, status, brief_json, created_at, square_order_id FROM custom_orders
+       WHERE user_id = ? OR (user_id IS NULL AND email = ?)
+       ORDER BY created_at DESC LIMIT 50`
+  ).bind(userId, email.toLowerCase()).all<CustomOrder>();
+  return rows.results ?? [];
+}
+
+/** The status a customer sees: as orderStatus() reads it, but Spam shows as Closed. */
+function customerOrderStatus(saved: unknown): OrderStatus {
+  const status = orderStatus(saved);
+  return status === 'spam' ? 'closed' : status;
+}
+
+/** Still open for the customer: the Current Orders count on the dashboard. */
+function customOrderOpen(o: CustomOrder): boolean {
+  return ['new', 'in-progress', 'confirmed', 'paid'].includes(customerOrderStatus(o.status));
+}
+
+function renderCustomOrderRow(o: CustomOrder) {
+  let brief: any = {};
+  try { brief = JSON.parse(o.brief_json); } catch { /* ignore */ }
+  const date = new Date(o.created_at * 1000).toISOString().slice(0, 10);
+  // A missing part is left out, never shown as a dash.
+  const label = [brief.shape, brief.length, Array.isArray(brief.styles) ? brief.styles.slice(0,2).join(', ') : '']
+    .filter(Boolean).join(' · ');
+  const status = customerOrderStatus(o.status);
+  return html`<div class="acct-activity-row">
+    <span class="acct-activity-date">${date}</span>
+    <span class="acct-activity-name">${label}</span>
+    <span class="acct-activity-badge acct-activity-badge-${status}">${customOrderStatusLabel(status)}</span>
+    <span class="acct-activity-price">${brief.quantity || '1 set'}</span>
+  </div>`;
 }
 
 interface SquareOrderSearchResp {
@@ -171,11 +212,19 @@ account.get('/', async (c) => {
   const user = await c.env.DB.prepare(`SELECT email, square_customer_id, created_at FROM users WHERE id = ?`).bind(userId).first<{ email: string; square_customer_id: string | null; created_at: number }>();
   if (!user) return c.redirect('/logout', 303);
 
-  const recent = await fetchOrders(c, user.square_customer_id, 5);
-  const ordersInProgress = recent.filter((o) => {
+  const squareRecent = await fetchOrders(c, user.square_customer_id, 5);
+  const ordersInProgress = squareRecent.filter((o) => {
     const s = (o.state ?? 'OPEN').toUpperCase();
     return s !== 'COMPLETED' && s !== 'CANCELED';
   });
+  // A paid custom order that comes back as one of these Square orders is counted and listed once, as the Square order.
+  const squareIds = new Set(squareRecent.map((o) => o.id));
+  const custom = (await customOrders(c.env.DB, userId, user.email))
+    .filter((o) => !o.square_order_id || !squareIds.has(o.square_order_id));
+  const recent = [
+    ...squareRecent.map((o) => ({ at: Date.parse(o.created_at ?? '') || 0, row: renderOrderRow(o) })),
+    ...custom.map((o) => ({ at: o.created_at * 1000, row: renderCustomOrderRow(o) })),
+  ].sort((a, b) => b.at - a.at).slice(0, 5);
   const subs = await c.env.DB.prepare(
     `SELECT status FROM subscriptions WHERE user_id = ?`
   ).bind(userId).all<{ status: string }>();
@@ -187,7 +236,7 @@ account.get('/', async (c) => {
 
   const name = firstNameFrom(user.email);
 
-  const currentOrderCount = ordersInProgress.length;
+  const currentOrderCount = ordersInProgress.length + custom.filter(customOrderOpen).length;
   const currentOrdersStatus = currentOrderCount === 0
     ? (recent.length === 0 ? 'No orders yet' : 'All caught up')
     : (currentOrderCount === 1 ? '1 in progress' : `${currentOrderCount} in progress`);
@@ -238,7 +287,7 @@ account.get('/', async (c) => {
                     <a class="btn btn-primary btn-sm" href="/catalog">Start shopping</a>
                   </div>`
                 : html`<div class="acct-activity-list">
-                    ${recent.map((o) => renderOrderRow(o))}
+                    ${recent.map((r) => r.row)}
                   </div>`}
             </div>
           </div>
@@ -254,6 +303,7 @@ account.get('/orders', async (c) => {
   if (!user) return c.redirect('/logout', 303);
 
   const orders = await fetchOrders(c, user.square_customer_id, 50);
+  const custom = await customOrders(c.env.DB, userId, user.email);
   const name = firstNameFrom(user.email);
 
   return c.html(
@@ -268,14 +318,22 @@ account.get('/orders', async (c) => {
             ${acctNav('orders')}
             <div class="acct-tab-panel">
               <h2 class="acct-activity-head">Your orders</h2>
-              ${orders.length === 0
+              ${orders.length === 0 && custom.length === 0
                 ? html`<div class="acct-activity-empty">
                     <p>You haven't placed any orders yet.</p>
                     <a class="btn btn-primary btn-sm" href="/catalog">Start shopping</a>
                   </div>`
-                : html`<div class="acct-activity-list">
-                    ${orders.map((o) => renderOrderRow(o))}
-                  </div>`}
+                : orders.length > 0
+                  ? html`<div class="acct-activity-list">
+                      ${orders.map((o) => renderOrderRow(o))}
+                    </div>`
+                  : ''}
+              ${custom.length > 0
+                ? html`<h2 class="acct-activity-head">Custom orders</h2>
+                    <div class="acct-activity-list">
+                      ${custom.map((o) => renderCustomOrderRow(o))}
+                    </div>`
+                : ''}
             </div>
           </div>
         </section>`,
@@ -566,18 +624,12 @@ account.post('/settings', async (c) => {
   return c.redirect('/account/settings?saved=sizes#nail-sizes', 303);
 });
 
-/** GET /account/custom-orders — preserved (linked from briefs, not in main tabbar) */
+/** GET /account/custom-orders: the custom orders alone (also listed on /account/orders, not in the tabbar) */
 account.get('/custom-orders', async (c) => {
   const userId = c.get('user_id')!;
   const user = await c.env.DB.prepare(`SELECT email FROM users WHERE id = ?`).bind(userId).first<{ email: string }>();
   if (!user) return c.redirect('/logout', 303);
-  await ensureCustomOrdersTable(c.env.DB);
-  const rows = await c.env.DB.prepare(
-    `SELECT id, status, brief_json, created_at FROM custom_orders
-       WHERE user_id = ? OR email = ?
-       ORDER BY created_at DESC LIMIT 50`
-  ).bind(userId, user.email.toLowerCase()).all<{ id: string; status: string; brief_json: string; created_at: number }>();
-  const orders = rows.results ?? [];
+  const orders = await customOrders(c.env.DB, userId, user.email);
   const name = firstNameFrom(user.email);
   return c.html(
     Layout({
@@ -597,20 +649,7 @@ account.get('/custom-orders', async (c) => {
                     <a class="btn btn-primary btn-sm" href="/custom-order">Start a brief</a>
                   </div>`
                 : html`<div class="acct-activity-list">
-                    ${orders.map((o) => {
-                      let brief: any = {};
-                      try { brief = JSON.parse(o.brief_json); } catch { /* ignore */ }
-                      const date = new Date(o.created_at * 1000).toISOString().slice(0, 10);
-                      // A missing part is left out, never shown as a dash.
-                      const label = [brief.shape, brief.length, Array.isArray(brief.styles) ? brief.styles.slice(0,2).join(', ') : '']
-                        .filter(Boolean).join(' · ');
-                      return html`<div class="acct-activity-row">
-                        <span class="acct-activity-date">${date}</span>
-                        <span class="acct-activity-name">${label}</span>
-                        <span class="acct-activity-badge acct-activity-badge-${orderStatus(o.status)}">${customOrderStatusLabel(o.status)}</span>
-                        <span class="acct-activity-price">${brief.quantity || '1 set'}</span>
-                      </div>`;
-                    })}
+                    ${orders.map((o) => renderCustomOrderRow(o))}
                   </div>`}
               <p style="margin-top:24px;">
                 <a class="btn btn-secondary btn-sm" href="/custom-order">+ New custom order</a>
