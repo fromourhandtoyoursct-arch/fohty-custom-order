@@ -3,6 +3,7 @@
  * If RESEND_API_KEY is unset the call no-ops with a console.warn — useful for
  * local dev where we don't want to send live email.
  */
+import { base64Parts } from './crypto';
 import { safeLog } from './redact';
 import type { Env } from '../types';
 
@@ -18,6 +19,25 @@ export interface SendEmailParams {
   html: string;
   text?: string;
   replyTo?: string;
+  /** Files sent with the email, as Resend documents: a filename and base64 content. */
+  attachments?: { filename: string; content: Blob }[];
+}
+
+/**
+ * The Resend request body: `body` as JSON, with each attachment's content added as
+ * base64 parts of a Blob, one file read at a time, so a 20MB total never becomes
+ * one 27MB JSON string beside the encoded parts.
+ */
+async function requestBody(body: object, attachments: { filename: string; content: Blob }[] | undefined): Promise<string | Blob> {
+  const json = JSON.stringify(body);
+  if (!attachments?.length) return json;
+  const parts: string[] = [json.slice(0, -1), ',"attachments":['];
+  for (const [i, a] of attachments.entries()) {
+    parts.push(`${i > 0 ? ',' : ''}{"filename":${JSON.stringify(a.filename)},"content":"`);
+    parts.push(...base64Parts(new Uint8Array(await a.content.arrayBuffer())), '"}');
+  }
+  parts.push(']}');
+  return new Blob(parts, { type: 'application/json' });
 }
 
 export interface SendEmailResult {
@@ -51,7 +71,7 @@ export async function sendEmail(env: Env, params: SendEmailParams): Promise<Send
         Authorization: `Bearer ${env.RESEND_API_KEY}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(body),
+      body: await requestBody(body, params.attachments),
     });
   } catch (err) {
     safeLog('email.fetch.failed', { error: err instanceof Error ? err.message : String(err) });

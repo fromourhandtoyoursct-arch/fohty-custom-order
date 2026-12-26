@@ -33,15 +33,15 @@ function statusOptions(selected: string) {
 
 /**
  * Each photo as a thumbnail that opens full size, or its name when R2 does not
- * have it. A HEIC (sent from a browser that could not convert it to JPEG) is a
+ * have it, marked sent with the order email when it was attached (#49). A HEIC (sent from a browser that could not convert it to JPEG) is a
  * named link: only Safari can draw one, so an <img> would be broken elsewhere.
  */
-function photoList(ref: string, names: string[], saved: Map<string, string>) {
+function photoList(ref: string, names: string[], attached: number[], saved: Map<string, string>) {
   return html`<dt>Photos</dt>
           <dd class="adm-photos">${names.map((name, n) => {
             const url = `/admin/orders/photo/${ref}/${n}`;
             const view = photoView(saved, ref, n);
-            if (view === 'missing') return html`<span class="adm-photo-missing">${name}: photo not saved</span>`;
+            if (view === 'missing') return html`<span class="adm-photo-missing">${name}: ${attached.includes(n) ? 'sent with the order email' : 'photo not saved'}</span>`;
             if (view === 'file') return html`<a class="adm-photo adm-photo-file" href="${url}" target="_blank" rel="noopener">${name} (HEIC, open full size)</a>`;
             return html`<a class="adm-photo" href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${name}" loading="lazy"></a>`;
           })}</dd>`;
@@ -103,7 +103,7 @@ function renderOrder(o: OrderRow, token: string, filter: string, saved: Map<stri
         </form>` : ''}
         <dl class="adm-fields">
           ${orderFields(o).map(([label, value]) =>
-            label === 'Photos' ? photoList(o.id, b.photos, saved)
+            label === 'Photos' ? photoList(o.id, b.photos, b.attached, saved)
             // The size answer sits after Length, as on the form; an order with no answer has no line.
             : label === 'Length' && b.sizes ? html`${field(label, value)}
           ${field('Nail sizes', b.sizes)}`

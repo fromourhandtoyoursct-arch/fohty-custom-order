@@ -9,7 +9,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { build } from 'esbuild';
 import { Hono } from 'hono';
 import { STUDIO_EMAIL } from '../src/lib/admin.ts';
-import { MAX_PHOTO_BYTES, savePhotos } from '../src/lib/order-photos.ts';
+import { MAX_PHOTO_BYTES, pickPhotos, savePhotos } from '../src/lib/order-photos.ts';
 import { addUser, memoryDb } from './helpers/memory-db.ts';
 import { memoryBucket } from './helpers/memory-r2.ts';
 import { signedIn } from './helpers/signed-in.ts';
@@ -20,7 +20,13 @@ let customOrderCsrf: App;
 let admin: Parameters<Hono['route']>[1];
 
 const RESEND = 'https://api.resend.com/emails';
-let emails: { to: string[]; html: string }[] = [];
+type Sent = { to: string[]; html: string; attachments?: { filename: string; content: string }[] };
+let emails: Sent[] = [];
+/** When set, Resend refuses any email with attachments, as it does one too large. */
+let refuseAttachments = false;
+
+/** Every email sent to the studio, in order. */
+const studioMails = () => emails.filter((e) => e.to.includes(STUDIO_EMAIL));
 
 /** The html of the one email sent to `to`; fails when none was sent. */
 function mailTo(to: string): string {
@@ -54,7 +60,10 @@ before(async () => {
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     if (url === RESEND) {
-      emails.push(JSON.parse(String(init?.body)));
+      // sendEmail sends a Blob body when there are attachments, a string otherwise.
+      const sent: Sent = JSON.parse(await new Response(init?.body).text());
+      emails.push(sent);
+      if (refuseAttachments && sent.attachments) return new Response('too large', { status: 422 });
       return Response.json({ id: 'e1' });
     }
     return new Response('not stubbed', { status: 404 });
@@ -119,8 +128,9 @@ test('savePhotos stores PNG, JPG and HEIC at ref/i and keeps every name of the f
     'not a file',
     ...Array.from({ length: 8 }, (_, i) => png(`f${i}.png`)),
   ];
-  const names = await savePhotos(bucket, 'FOTHY-CO-AB12CD', files);
-  assert.deepEqual(names, ['a.png', 'b.JPG', 'c.heic', 'd.gif', 'e.png', 'f0.png', 'f1.png', 'f2.png', 'f3.png', 'f4.png', 'f5.png', 'f6.png']);
+  const photos = pickPhotos(files);
+  await savePhotos(bucket, 'FOTHY-CO-AB12CD', photos);
+  assert.deepEqual(photos.map((p) => p.name), ['a.png', 'b.JPG', 'c.heic', 'd.gif', 'e.png', 'f0.png', 'f1.png', 'f2.png', 'f3.png', 'f4.png', 'f5.png', 'f6.png']);
   assert.deepEqual([...store.keys()], ['0', '1', '2', '5', '6', '7', '8', '9', '10', '11'].map((n) => `FOTHY-CO-AB12CD/${n}`));
   assert.deepEqual([0, 1, 2].map((n) => store.get(`FOTHY-CO-AB12CD/${n}`)?.type), ['image/png', 'image/jpeg', 'image/heic']);
 });
@@ -143,16 +153,75 @@ test('submit with ORDER_PHOTOS bound: images stored under the reference, email l
   assert.doesNotMatch(customer, /reply to this email with images/);
 });
 
-// Catches: the names-only fallback broken when no bucket is bound, or an unapproved
-// photo request added to the customer's approved thank-you email (#26).
-test('submit with ORDER_PHOTOS unbound: names only, studio asked to get the images', async () => {
+/** A photo of `size` bytes that differ from each other, so a base64 chunk joined wrong cannot decode to it. */
+const varied = (name: string, size: number) =>
+  new File([Uint8Array.from({ length: size }, (_, i) => (i * 7 + 3) % 256)], name, { type: 'image/jpeg' });
+
+// Catches #49: only the names reaching the studio without the bucket, an attachment whose
+// bytes differ from the upload (base64 parts of a photo over one 24576-byte chunk joined
+// wrong), photos attached to the customer's approved thank-you email (#26), the customer's
+// name in an attachment name, or the admin page saying "photo not saved" for attached ones.
+test('submit with ORDER_PHOTOS unbound: the studio email has both photos attached, the customer none', async () => {
   const { sql, db } = memoryDb();
   addUser(sql, ORDER.email); // the signed-in account (id 1) the order is saved under
-  const res = await call(customOrder, '/submit', submit({ ...ORDER, photo_names: 'one.png|two.png' }), env(db));
+  const studioId = addUser(sql, STUDIO_EMAIL);
+  const one = png('<b>one</b>.png', 10);
+  const two = varied('two.jpg', 60_000);
+  const res = await call(customOrder, '/submit', submit(ORDER, [one, two]), env(db));
   assert.equal(res.headers.get('location'), '/custom-order/thanks');
-  assert.deepEqual(savedOrder(sql).photoNames, ['one.png', 'two.png']);
-  assert.match(mailTo(STUDIO_EMAIL), /reply with the images/);
-  assert.doesNotMatch(mailTo(ORDER.email), /Have inspiration photos|reply to this email with images/);
+  const { id: ref } = savedOrder(sql);
+  assert.deepEqual([briefOf(sql).photoNames, briefOf(sql).attachedPhotos], [['<b>one</b>.png', 'two.jpg'], [0, 1]]);
+  const studio = studioMails();
+  assert.equal(studio.length, 1, 'one studio email');
+  const files = studio[0].attachments ?? [];
+  assert.deepEqual(files.map((a) => a.filename), [`${ref}-1.png`, `${ref}-2.jpg`]);
+  for (const [i, f] of [one, two].entries()) {
+    assert.ok(Buffer.from(files[i].content, 'base64').equals(Buffer.from(await f.arrayBuffer())), `attachment ${i + 1} bytes`);
+  }
+  assert.match(studio[0].html, /Inspiration photos/);
+  assert.match(studio[0].html, /&lt;b&gt;one&lt;\/b&gt;\.png/);
+  assert.match(studio[0].html, /2 of 2 photos are attached to this email/);
+  assert.doesNotMatch(studio[0].html, /reply with the images|attached by name/);
+  const customer = emails.filter((e) => e.to.includes(ORDER.email));
+  assert.equal(customer.length, 1, 'one customer email');
+  assert.equal(customer[0].attachments, undefined);
+  const page = await (await call(adminApp(studioId), '/admin/orders', {}, env(db))).text();
+  assert.match(page, /two\.jpg: sent with the order email/);
+  assert.doesNotMatch(page, /photo not saved/);
+});
+
+// Catches #49: a GIF or an over-10MB file attached (or dropped from the list without a word).
+// The 20MB total is counted by the same pickPhotos (test/order-photos-limits.test.ts).
+test('submit: a file of the wrong type or over 10MB is not attached and is named as not attached', async () => {
+  const { sql, db } = memoryDb();
+  addUser(sql, ORDER.email);
+  const files = [png('ok.png'), new File(['g'], 'x.gif', { type: 'image/gif' }), new File([new Uint8Array(MAX_PHOTO_BYTES + 1)], 'big.png', { type: 'image/png' })];
+  await call(customOrder, '/submit', submit(ORDER, files), env(db));
+  const [studio] = studioMails();
+  assert.deepEqual(studio.attachments?.map((a) => a.filename.split('-').pop()), ['1.png']);
+  assert.match(studio.html, /<li>x\.gif \(not attached\)<\/li><li>big\.png \(not attached\)<\/li>/);
+  assert.match(studio.html, /1 of 3 photos are attached to this email/);
+  assert.match(studio.html, /Ask Ana to reply with the images not attached/);
+  assert.deepEqual(briefOf(sql).attachedPhotos, [0]);
+});
+
+// Catches #49: a studio email lost when Resend refuses the one with photos, a retry that
+// still carries them, or the saved brief still saying they were sent with the email.
+test('submit: a refused send with attachments is sent once more without them, and the order is saved', async () => {
+  const { sql, db } = memoryDb();
+  addUser(sql, ORDER.email);
+  refuseAttachments = true;
+  try {
+    const res = await call(customOrder, '/submit', submit(ORDER, [png('one.png'), png('two.png')]), env(db));
+    assert.equal(res.headers.get('location'), '/custom-order/thanks');
+  } finally {
+    refuseAttachments = false;
+  }
+  const studio = studioMails();
+  assert.deepEqual(studio.map((e) => e.attachments?.length), [2, undefined]);
+  assert.match(studio[1].html, /The photos could not be attached to this email/);
+  assert.match(studio[1].html, /0 of 2 photos are attached/);
+  assert.deepEqual([briefOf(sql).photoNames, briefOf(sql).attachedPhotos], [['one.png', 'two.png'], []]);
 });
 
 /** A submit whose `lists` fields are sent once per value, as the browser sends checked checkboxes. */
@@ -216,16 +285,14 @@ test('submit with no style saves empty style and finish lists', async () => {
   assert.deepEqual(await savedLists([]), [[], []]);
 });
 
-// Catches: the form never sending the files, or the names-only wording shown when photos really upload.
-test('form sends the files only when ORDER_PHOTOS is bound', async () => {
+// Catches #49: the form sending only photo names when ORDER_PHOTOS is not bound, or the
+// old "reply to our thank-you email" wording coming back.
+test('form has the photos file field and the limits hint without the bucket', async () => {
   const { db } = memoryDb();
-  const on = await (await call(customOrder, '/', {}, env(db, memoryBucket().bucket))).text();
-  assert.match(on, /<input type="file" name="photos"/);
-  assert.doesNotMatch(on, /reply to our thank-you email/);
   const off = await (await call(customOrder, '/', {}, env(db))).text();
-  assert.doesNotMatch(off, /name="photos"/);
-  // The first email is the thank-you; "confirmation email" is the later price email (#26).
-  assert.match(off, /reply to our thank-you email to attach the actual images/);
+  assert.match(off, /<input type="file" name="photos"/);
+  assert.match(off, /up to 10MB each and 20MB in all, up to 12 photos\./);
+  assert.doesNotMatch(off, /reply to our thank-you email|name="photo_names"/);
 });
 
 /** A database with the studio account, another account and one saved order, kept.png and lost.png. */

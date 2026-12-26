@@ -69,6 +69,8 @@ export function readBrief(json: string) {
     dreamDesign: text(raw.dreamDesign),
     // A list, not joined: photo i is stored at `${ref}/${i}` (lib/order-photos.ts).
     photos: list(raw.photoNames),
+    // The places in `photos` attached to the studio email (#49); [] for an order saved before it.
+    attached: Array.isArray(raw.attachedPhotos) ? raw.attachedPhotos.filter((n): n is number => Number.isInteger(n)) : [],
   };
 }
 

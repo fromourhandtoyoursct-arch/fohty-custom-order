@@ -36,7 +36,7 @@ test('readBrief returns every field the form saves', () => {
     styles: ['French Tip', 'Foil'], finishes: ['Matte'], uniformity: 'No, I want variety',
     fingers: { thumb: 'crystals', index: 'dots', middle: 'gold', ring: 'stripe', pinky: 'plain' },
     fingerColors: { thumb: '#A1B2C3' },
-    dreamDesign: 'Winter frost', photoNames: ['nails.png', 'idea.jpg'],
+    dreamDesign: 'Winter frost', photoNames: ['nails.png', 'idea.jpg'], attachedPhotos: [1],
   };
   assert.deepEqual(readBrief(JSON.stringify(brief)), {
     name: 'Olive Old', email: 'olive@example.test', phone: '555-0100',
@@ -45,6 +45,8 @@ test('readBrief returns every field the form saves', () => {
     // [label, text, color] (#43): a finger with no color has ''.
     fingers: [['Thumb', 'crystals', '#A1B2C3'], ['Index', 'dots', ''], ['Middle', 'gold', ''], ['Ring', 'stripe', ''], ['Pinky', 'plain', '']],
     dreamDesign: 'Winter frost', photos: ['nails.png', 'idea.jpg'],
+    // The photos attached to the studio email (#49), by place in photos.
+    attached: [1],
   });
 });
 
@@ -54,7 +56,8 @@ test('readBrief gives every field blank for an empty or unreadable brief', () =>
     name: '', email: '', phone: '', shape: '', length: '', sizes: '', quantity: '', deadline: '',
     styles: '', finishes: '', uniformity: '',
     fingers: [['Thumb', '', ''], ['Index', '', ''], ['Middle', '', ''], ['Ring', '', ''], ['Pinky', '', '']],
-    dreamDesign: '', photos: [],
+    // An order saved before #49 has no attachedPhotos: none attached, so it reads as before.
+    dreamDesign: '', photos: [], attached: [],
   };
   for (const json of ['{}', 'not json', '[]', 'null', '{"phone":5,"styles":"x","fingers":null}']) {
     assert.deepEqual(readBrief(json), blank, `readBrief(${json})`);

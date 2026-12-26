@@ -7,11 +7,12 @@
 export const MAX_PHOTOS = 12;
 export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 /**
- * All photos of one order together. Cloudflare refuses a request body over 100MB
- * (Free and Pro plans) and the form body is held in a 128MB Worker, so 12 photos
- * of 10MB each would lose the whole order; the page holds back a photo past this.
+ * All photos of one order together, counted after public/js/custom-order.js makes
+ * them smaller. They are attached to the studio email (#49): base64 makes 20MB about
+ * 27MB, inside Resend's 40MB email limit, and the form body, the encoded email and
+ * the files fit together in a 128MB Worker. The page holds back a photo past this.
  */
-export const MAX_TOTAL_BYTES = 50 * 1024 * 1024;
+export const MAX_TOTAL_BYTES = 20 * 1024 * 1024;
 
 /** The form's upload hint, from the limits above. */
 export const PHOTO_HINT = `PNG, JPG or HEIC, up to ${MAX_PHOTO_BYTES / 1024 / 1024}MB each and ${MAX_TOTAL_BYTES / 1024 / 1024}MB in all, up to ${MAX_PHOTOS} photos.`;
@@ -32,23 +33,30 @@ export function photoType(file: File): string | null {
   return EXTENSIONS[file.name.split('.').pop()?.toLowerCase() ?? ''] ?? null;
 }
 
+/** One uploaded photo: the customer's file name and its stored type, null when it is left out. */
+export interface OrderPhoto { file: File; name: string; type: string | null }
+
 /**
- * Stores the uploaded files (the form's `photos` entries) and returns the names
- * of the first MAX_PHOTOS. A file of another type, over MAX_PHOTO_BYTES, past
- * MAX_TOTAL_BYTES with the ones before it, or that R2 refuses keeps its name, so
- * the orders page lists it as not saved.
+ * The first MAX_PHOTOS uploaded files (the form's `photos` entries), in order.
+ * A file of another type, empty, over MAX_PHOTO_BYTES or past MAX_TOTAL_BYTES
+ * with the ones before it keeps its name with type null: it is neither stored
+ * nor attached to the studio email, and both list it by name.
  */
-export async function savePhotos(bucket: R2Bucket, ref: string, entries: unknown[]): Promise<string[]> {
+export function pickPhotos(entries: unknown[]): OrderPhoto[] {
   const files = entries.filter((f): f is File => f instanceof File && f.name !== '').slice(0, MAX_PHOTOS);
   let total = 0;
-  const kept = files.map((file) => {
+  return files.map((file) => {
+    const name = file.name.slice(0, 200);
     const type = photoType(file);
-    if (!type || file.size === 0 || file.size > MAX_PHOTO_BYTES || total + file.size > MAX_TOTAL_BYTES) return null;
+    if (!type || file.size === 0 || file.size > MAX_PHOTO_BYTES || total + file.size > MAX_TOTAL_BYTES) return { file, name, type: null };
     total += file.size;
-    return type;
+    return { file, name, type };
   });
-  await Promise.all(files.map(async (file, n) => {
-    const type = kept[n];
+}
+
+/** Stores each pickPhotos photo with a type at photoKey(ref, n); one R2 refuses is logged and lists as not saved. */
+export async function savePhotos(bucket: R2Bucket, ref: string, photos: OrderPhoto[]): Promise<void> {
+  await Promise.all(photos.map(async ({ file, type }, n) => {
     if (!type) return;
     try {
       await bucket.put(photoKey(ref, n), file, { httpMetadata: { contentType: type } });
@@ -56,7 +64,13 @@ export async function savePhotos(bucket: R2Bucket, ref: string, entries: unknown
       console.warn('custom-order.photo.failed', err instanceof Error ? err.message : String(err));
     }
   }));
-  return files.map((f) => f.name.slice(0, 200));
+}
+
+const ATTACHMENT_EXTENSIONS: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/heic': 'heic' };
+
+/** Photo n's file name in the studio email: the reference and its number, never the customer's name, e.g. FOTHY-CO-AB12CD-1.jpg. */
+export function attachmentName(ref: string, n: number, type: string): string {
+  return `${ref}-${n + 1}.${ATTACHMENT_EXTENSIONS[type]}`;
 }
 
 /**

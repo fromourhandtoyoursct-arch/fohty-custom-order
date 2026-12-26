@@ -13,7 +13,7 @@ import { FINGERS, QUICK_PICKS, ensureCustomOrdersTable, fingerColor } from '../l
 import { accountSizes, readSizesForm, saveAccountSizes, sizePills, sizesLine } from '../lib/nail-sizes';
 import { sizeBox } from '../views/nail-sizes';
 import { requireAuth, requireAuthFrom } from '../middleware/auth';
-import { MAX_PHOTOS, MAX_PHOTO_BYTES, MAX_TOTAL_BYTES, PHOTO_ACCEPT, PHOTO_HINT, savePhotos } from '../lib/order-photos';
+import { MAX_PHOTOS, MAX_PHOTO_BYTES, MAX_TOTAL_BYTES, PHOTO_ACCEPT, PHOTO_HINT, attachmentName, pickPhotos, savePhotos } from '../lib/order-photos';
 import type { Env, HonoVars } from '../types';
 
 const customOrder = new Hono<{ Bindings: Env; Variables: HonoVars }>();
@@ -255,13 +255,9 @@ customOrder.get('/', requireAuth, async (c) => {
                     <label>Inspiration photos (optional)</label>
                     <label class="co-upload" data-co-drop>
                       <span class="co-upload-text">Tap to add photos or <span class="co-upload-browse">browse</span></span>
-                      ${c.env.ORDER_PHOTOS
-                        ? html`<span class="co-upload-hint">${PHOTO_HINT}</span>
-                      <input type="file" name="photos" multiple accept="${PHOTO_ACCEPT}" data-co-max="${MAX_PHOTOS}" data-co-max-bytes="${MAX_PHOTO_BYTES}" data-co-max-total="${MAX_TOTAL_BYTES}" data-co-files data-co-upload style="display:none;">`
-                        : html`<span class="co-upload-hint">PNG, JPG, HEIC up to 10MB each. Names are sent with your quote request; reply to our thank-you email to attach the actual images.</span>
-                      <input type="file" multiple accept="image/*" data-co-files style="display:none;">`}
+                      <span class="co-upload-hint">${PHOTO_HINT}</span>
+                      <input type="file" name="photos" multiple accept="${PHOTO_ACCEPT}" data-co-max="${MAX_PHOTOS}" data-co-max-bytes="${MAX_PHOTO_BYTES}" data-co-max-total="${MAX_TOTAL_BYTES}" data-co-files style="display:none;">
                     </label>
-                    <input type="hidden" name="photo_names" data-co-photo-names value="">
                     <div class="co-photo-tags" data-co-photo-tags></div>
                     <p class="co-inline-error" data-co-photo-skipped hidden>Some photos were left out. ${PHOTO_HINT}</p>
                   </div>
@@ -367,7 +363,6 @@ customOrder.post('/submit', requireAuthFrom('/custom-order'), async (c) => {
   // A color is kept only for "No, I want variety" and only as #RRGGBB; any other value is dropped,
   // never refusing the order (#43). Left out (undefined) when no finger has one.
   const fingerColors = readFingerColors(get, uniformity);
-  const namedPhotos = get('photo_names').split('|').filter(Boolean).slice(0, MAX_PHOTOS);
   const nailSizes = readSizesForm(get);
 
   if (!firstName || !email) {
@@ -384,17 +379,20 @@ customOrder.post('/submit', requireAuthFrom('/custom-order'), async (c) => {
 
   const ref = 'FOTHY-CO-' + Math.random().toString(36).toUpperCase().slice(-6);
 
-  // With the bucket bound the images themselves are sent; with none sent (or no bucket),
-  // the names the page captured are kept as before and list as "photo not saved".
+  // The photos within the limits are attached to the studio email (#49), and stored too
+  // when the bucket is bound; one left out keeps its name and is listed as not attached.
+  const photos = pickPhotos(fd.getAll('photos'));
   const bucket = c.env.ORDER_PHOTOS;
-  const uploaded = bucket ? await savePhotos(bucket, ref, fd.getAll('photos')) : [];
-  const photoNames = uploaded.length > 0 ? uploaded : namedPhotos;
+  if (bucket) await savePhotos(bucket, ref, photos);
+  const photoNames = photos.map((p) => p.name);
+  const attachments = photos.flatMap(({ file, type }, n) => (type ? [{ n, filename: attachmentName(ref, n, type), content: file }] : []));
+  const attachedPhotos = attachments.map((a) => a.n);
 
   // Persist the brief so it shows up in /account, under the signed-in account (requireAuth).
+  // nailSizes is left out (undefined) when the question was not answered.
+  const brief = { firstName, lastName, email, phone, shape, length, nailSizes: nailSizes ?? undefined, quantity, deadline, styles, finishes, uniformity, fingers, fingerColors, dreamDesign, photoNames, attachedPhotos };
   try {
     await ensureCustomOrdersTable(c.env.DB);
-    // nailSizes is left out (undefined) when the question was not answered.
-    const brief = { firstName, lastName, email, phone, shape, length, nailSizes: nailSizes ?? undefined, quantity, deadline, styles, finishes, uniformity, fingers, fingerColors, dreamDesign, photoNames };
     await c.env.DB.prepare(
       `INSERT INTO custom_orders (id, user_id, email, brief_json) VALUES (?, ?, ?, ?)`
     ).bind(ref, c.get('user_id')!, email.toLowerCase(), JSON.stringify(brief)).run();
@@ -408,23 +406,34 @@ customOrder.post('/submit', requireAuthFrom('/custom-order'), async (c) => {
     console.warn('custom-order.sizes.failed', err instanceof Error ? err.message : String(err));
   }
 
-  const studioHtml = buildStudioEmail({
+  const studioParams: StudioEmailParams = {
     ref, firstName, lastName, email, phone,
     shape, length, sizes: sizesLine(nailSizes), quantity, deadline,
-    styles, finishes, uniformity, fingers, fingerColors, dreamDesign, photoNames,
+    styles, finishes, uniformity, fingers, fingerColors, dreamDesign, photoNames, attachedPhotos,
     ordersPage: bucket ? `${c.env.SITE_ORIGIN}/admin/orders` : undefined,
-  });
+  };
+  const studioMail = { to: STUDIO_EMAIL, subject: `New custom order quote request: ${firstName} ${lastName} (${ref})`, replyTo: email };
+  // A send with the photos that fails is sent once more without them, saying so, so the
+  // order still reaches the studio; the saved brief then drops its "attached" mark.
+  const sendStudio = async () => {
+    if (attachments.length === 0) return sendEmail(c.env, { ...studioMail, html: buildStudioEmail(studioParams) });
+    const res = await sendEmail(c.env, { ...studioMail, html: buildStudioEmail(studioParams), attachments });
+    if (res.ok) return res;
+    console.warn('custom-order.attachments.failed', res.error);
+    try {
+      await c.env.DB.prepare(`UPDATE custom_orders SET brief_json = ? WHERE id = ?`)
+        .bind(JSON.stringify({ ...brief, attachedPhotos: [] }), ref).run();
+    } catch (err) {
+      console.warn('custom-order.persist.failed', err instanceof Error ? err.message : String(err));
+    }
+    return sendEmail(c.env, { ...studioMail, html: buildStudioEmail({ ...studioParams, attachedPhotos: [], attachFailed: true }) });
+  };
   const customerMail = customerThankYouEmail({ firstName, ref });
 
   // Fire both, don't block on the second.
   c.executionCtx.waitUntil(
     Promise.all([
-      sendEmail(c.env, {
-        to: STUDIO_EMAIL,
-        subject: `New custom order quote request: ${firstName} ${lastName} (${ref})`,
-        html: studioHtml,
-        replyTo: email,
-      }),
+      sendStudio(),
       sendEmail(c.env, { to: email, ...customerMail }),
     ]).catch((err) => console.warn('custom-order.email.failed', err instanceof Error ? err.message : String(err)))
   );
@@ -482,9 +491,29 @@ interface StudioEmailParams {
   /** readFingerColors' answer: undefined, or a #RRGGBB code for each finger with a color. */
   fingerColors?: FingerColors;
   dreamDesign: string;
-  photoNames?: string[];
-  /** The orders page that shows the saved photos; unset when they are names only. */
+  /** The customer's own file names, in the order sent. */
+  photoNames: string[];
+  /** The places in photoNames attached to this email. */
+  attachedPhotos: number[];
+  /** Set on the second send, after the one with the photos attached failed. */
+  attachFailed?: boolean;
+  /** The orders page that shows the saved photos; unset when no bucket is bound. */
   ordersPage?: string;
+}
+
+/** The "Inspiration photos" box: each name, marked when not attached, the attached count and what to do about the rest. */
+function photosBox(p: StudioEmailParams): string {
+  const n = p.photoNames.length;
+  if (n === 0) return '';
+  const attached = new Set(p.attachedPhotos);
+  const note = (text: string) => `<p style="margin:8px 0 0;font-size:12px;color:#5a7a68;font-style:italic;">${text}</p>`;
+  const items = p.photoNames.map((name, i) => `<li>${esc(name)}${attached.has(i) ? '' : ' (not attached)'}</li>`).join('');
+  return `<div style="margin-top:14px;padding:14px;background:#F5F0E8;border-radius:8px;"><strong style="font-size:13px;color:#5a7a68;">Inspiration photos</strong><ul style="margin:8px 0 0;padding-left:18px;color:#2c4a38;font-size:14px;">${items}</ul>`
+    + (p.attachFailed ? note('The photos could not be attached to this email.') : '')
+    + note(`${attached.size} of ${n} ${n === 1 ? 'photo is' : 'photos are'} attached to this email.`)
+    + (attached.size < n ? note(`Ask ${esc(p.firstName)} to reply with the images not attached.`) : '')
+    + (p.ordersPage ? note(`See the saved photos on the <a href="${esc(p.ordersPage)}" style="color:#2c4a38;">orders page</a>.`) : '')
+    + '</div>';
 }
 
 function buildStudioEmail(p: StudioEmailParams): string {
@@ -524,7 +553,7 @@ function buildStudioEmail(p: StudioEmailParams): string {
           ${fingerRows}
         </table>
         ${p.dreamDesign ? `<div style="margin-top:20px;padding:14px;background:#F5F0E8;border-radius:8px;"><strong style="font-size:13px;color:#5a7a68;">Dream design</strong><p style="margin:8px 0 0;color:#2c4a38;white-space:pre-wrap;">${esc(p.dreamDesign)}</p></div>` : ''}
-        ${p.photoNames && p.photoNames.length > 0 ? `<div style="margin-top:14px;padding:14px;background:#F5F0E8;border-radius:8px;"><strong style="font-size:13px;color:#5a7a68;">${p.ordersPage ? 'Inspiration photos' : 'Inspiration photos attached by name'}</strong><ul style="margin:8px 0 0;padding-left:18px;color:#2c4a38;font-size:14px;">${p.photoNames.map((n) => `<li>${esc(n)}</li>`).join('')}</ul><p style="margin:8px 0 0;font-size:12px;color:#5a7a68;font-style:italic;">${p.ordersPage ? `See the photos on the <a href="${esc(p.ordersPage)}" style="color:#2c4a38;">orders page</a>.` : `Ask ${esc(p.firstName)} to reply with the images.`}</p></div>` : ''}
+        ${photosBox(p)}
         <p style="margin-top:24px;font-size:13px;color:#5a7a68;">Reply directly to this email to reach ${esc(p.firstName)}.</p>
       </td></tr>
     </table>

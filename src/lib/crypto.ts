@@ -17,6 +17,20 @@ export function base64UrlEncode(buf: ArrayBuffer | Uint8Array): string {
   return btoa(s).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
 
+/**
+ * Standard base64 of `bytes` as parts that join into the whole: each part is one
+ * chunk of 3 * 8192 bytes (a multiple of 3, so no padding inside), which keeps a
+ * 20MB email attachment from making one huge binary string first.
+ */
+export function base64Parts(bytes: Uint8Array): string[] {
+  const CHUNK = 3 * 8192;
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    parts.push(btoa(String.fromCharCode(...bytes.subarray(i, i + CHUNK))));
+  }
+  return parts;
+}
+
 export function base64UrlDecode(s: string): Uint8Array {
   const pad = s.length % 4 === 0 ? '' : '='.repeat(4 - (s.length % 4));
   const b64 = (s + pad).replace(/-/g, '+').replace(/_/g, '/');
