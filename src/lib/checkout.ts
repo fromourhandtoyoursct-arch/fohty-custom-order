@@ -278,7 +278,10 @@ export async function createPaymentLink(
     },
     checkout_options: {
       redirect_url: redirectUrl,
-      ask_for_shipping_address: !addressForSquare,
+      // Always true, even when our page took an address: pre_populated_data.buyer_address
+      // only prefills Square's address form, so with the form off the order has no
+      // shipping address (fulfillment DIGITAL, no recipient) and the set cannot ship.
+      ask_for_shipping_address: true,
       allow_tipping: false,
       enable_coupon: true,
       enable_loyalty: false,

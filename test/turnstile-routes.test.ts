@@ -349,6 +349,14 @@ test('gift purchase: missing or invalid buyer email is refused before Square, wi
   assert.equal(missingBanner, "Please fill in your name, your email, the recipient's name, and their email.");
 });
 
+// Catches (#45 D3): the always-ask shipping address of set checkouts spreading to gift
+// purchases, so a gift buyer is asked for an address a digital gift card never uses.
+test('gift purchase: the Square link does not ask for a shipping address', async () => {
+  await call(subs, '/gift', post(GIFT), {});
+  assert.equal(squareLinks.length, 1);
+  assert.equal(squareLinks[0].checkout_options.ask_for_shipping_address, false);
+});
+
 // Catches (#21 D4): the Square order dropping gift_sender_email from its metadata, or the
 // payment page not prefilled with the buyer's email (left undefined as before).
 test('gift purchase: Square payment link carries the buyer email in metadata and prefill', async () => {

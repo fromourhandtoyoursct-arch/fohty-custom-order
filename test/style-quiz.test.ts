@@ -158,6 +158,17 @@ test('submit: the page script gets Square\'s URL as JSON', async () => {
   assert.deepEqual(await res.json(), { url: 'https://square.link/u/PL1' });
 });
 
+// Catches (#45 D1): Square's address form turned off because the quiz took an address,
+// so the paid set reaches Square with no shipping address (prefill alone sets none).
+test('submit: the Square link asks for the shipping address, prefilled with the typed one', async () => {
+  await call('/submit', post({ type: 'solid', tone: 'neutral' }));
+  assert.equal(links[0].checkout_options.ask_for_shipping_address, true);
+  assert.deepEqual(links[0].pre_populated_data.buyer_address, {
+    first_name: 'Ana', last_name: 'B', address_line_1: '12 Elm St', locality: 'Hartford',
+    administrative_district_level_1: 'CT', postal_code: '06103', country: 'US',
+  });
+});
+
 // Catches: a missing or unknown term charged as some default plan.
 test('submit: a term other than 3 or 6 months makes no link', async () => {
   const res = await call('/submit', post({ type: 'solid', tone: 'neutral', commitment: '12' }));

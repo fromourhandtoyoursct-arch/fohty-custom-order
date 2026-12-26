@@ -49,6 +49,28 @@ test('createCheckoutLink: catalog lines plus shipping, cart metadata, link recor
   assert.deepEqual({ ...row }, { cart_id: 'cart1', cart_version: 3, status: 'created', square_order_id: 'ORD9' });
 });
 
+// Catches (#45 D1): a guest checkout that typed an address turning Square's address form
+// off, so the order reaches Square DIGITAL with no shipping address (prefill alone sets none).
+test('createCheckoutLink: a guest with an address still gets Square\'s address form, prefilled', async () => {
+  const bodies: Record<string, any>[] = [];
+  console.log = () => {};
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)));
+    return Response.json({ payment_link: { id: 'PL8', url: 'https://square.link/u/PL8', order_id: 'ORD8', created_at: 'now' } });
+  }) as typeof fetch;
+  const { db } = memoryDb();
+  const env = { DB: db, SITE_ORIGIN: 'https://example.test', SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't', SQUARE_LOCATION_ID: 'L1' } as unknown as Env;
+  const cart: Cart = { id: 'cartA', items: [], version: 1, created_at: 0, updated_at: 0 };
+  const line = { variation_id: 'VAR1', qty: 1, item_id: 'I1', item_name: 'Set', variation_name: 'M', unit_price_cents: 2500, currency: 'USD', image_url: null, line_subtotal_cents: 2500, available: true };
+  const hydrated = { id: 'cartA', version: 1, lines: [line], subtotal_cents: 2500, currency: 'USD', any_unavailable: false } as HydratedCart;
+  const buyerAddress = { first_name: 'Ana', last_name: 'B', address_line_1: '12 Elm St', locality: 'Hartford', administrative_district_level_1: 'CT', postal_code: '06103' };
+
+  await createCheckoutLink(env, cart, hydrated, { buyerEmail: 'ana@example.test', shippingMethod: 'standard', buyerAddress });
+
+  assert.equal(bodies[0].checkout_options.ask_for_shipping_address, true);
+  assert.deepEqual(bodies[0].pre_populated_data, { buyer_email: 'ana@example.test', buyer_address: { ...buyerAddress, country: 'US' } });
+});
+
 // Catches: the "Checkout is being processed" message, read by a buyer whose second
 // tab finds the first tab's claim still fresh, getting its em dash back.
 test('createPaymentLink: a checkout another tab is still claiming shows a message with no em dash', async () => {
