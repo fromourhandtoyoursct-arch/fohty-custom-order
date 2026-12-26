@@ -26,7 +26,9 @@ import { formatMoneyCents } from './money';
 import type { Env } from '../types';
 
 const ABANDON_AFTER_SEC = 3600;          // 1h idle
-const RECOVERY_TOKEN_TTL_SEC = 7 * 86400; // 7 days
+const RECOVERY_TOKEN_TTL_SEC = 7 * 86400; // 7 days: the bag link
+const UNSUBSCRIBE_TOKEN_TTL_SEC = 30 * 86400; // 30 days: the unsubscribe link, and the token's KV life
+const KV_MIN_TTL_SEC = 60; // Workers KV refuses an expiration under 60 seconds away
 
 /** Capture email + consent for the current cart. */
 export async function captureCartEmail(env: Env, cartId: string, email: string, consent: boolean): Promise<void> {
@@ -185,15 +187,19 @@ export async function sweepUnpaidGifts(env: Env, now: Date): Promise<{ scanned: 
 
 /**
  * Recovery token: random nonce, hashed and stored in KV cache with the cart_id (cart
- * reminder) or gift_id (gift reminder, unsubscribe only). 7 day TTL. Cart recovery uses it
- * once (consumeRecoveryToken deletes it); the unsubscribe link does not delete it, so it
- * works again until the TTL ends.
+ * reminder) or gift_id (gift reminder, unsubscribe only). The token lives in KV until
+ * expires_at, 30 days. Cart recovery uses it once within 7 days of issued_at
+ * (consumeRecoveryToken marks it used_at and keeps it until expires_at, as the reminder's
+ * unsubscribe link shares it); the unsubscribe link changes nothing on it, so it works again
+ * until the token ends. A token issued before expires_at existed ends 7 days after issued_at.
  */
 async function issueRecoveryToken(env: Env, ref: { cart_id: string } | { gift_id: string }): Promise<string> {
   const token = randomToken(24);
   const tokenHash = await sha256Base64Url(token);
-  await env.CACHE.put(`recover:${tokenHash}`, JSON.stringify({ ...ref, issued_at: Date.now() }), {
-    expirationTtl: RECOVERY_TOKEN_TTL_SEC,
+  const issuedAt = Date.now();
+  const expiresAt = Math.floor(issuedAt / 1000) + UNSUBSCRIBE_TOKEN_TTL_SEC;
+  await env.CACHE.put(`recover:${tokenHash}`, JSON.stringify({ ...ref, issued_at: issuedAt, expires_at: expiresAt }), {
+    expiration: expiresAt,
   });
   return token;
 }
@@ -203,9 +209,16 @@ export async function consumeRecoveryToken(env: Env, token: string): Promise<{ c
   const tokenHash = await sha256Base64Url(token);
   const raw = await env.CACHE.get(`recover:${tokenHash}`, { type: 'json' });
   if (!raw) return null;
-  const data = raw as { cart_id?: string };
-  if (typeof data.cart_id !== 'string') return null;
-  await env.CACHE.delete(`recover:${tokenHash}`);
+  const data = raw as { cart_id?: string; issued_at?: number; expires_at?: number; used_at?: number };
+  if (typeof data.cart_id !== 'string' || typeof data.issued_at !== 'number' || data.used_at !== undefined) return null;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const issuedSec = Math.floor(data.issued_at / 1000);
+  if (nowSec >= issuedSec + RECOVERY_TOKEN_TTL_SEC) return null;
+  // Mark used in place of deleting it, so the same email's Unsubscribe link still works.
+  const expiresAt = typeof data.expires_at === 'number' ? data.expires_at : issuedSec + RECOVERY_TOKEN_TTL_SEC;
+  await env.CACHE.put(`recover:${tokenHash}`, JSON.stringify({ ...data, used_at: Date.now() }), {
+    expiration: Math.max(expiresAt, nowSec + KV_MIN_TTL_SEC),
+  });
   await env.DB.prepare(`UPDATE carts SET recovered_at = unixepoch() WHERE id = ?`).bind(data.cart_id).run().catch(() => undefined);
   return { cartId: data.cart_id };
 }

@@ -12,7 +12,7 @@ unsub.get('/:token', async (c) => {
   return c.html(
     Layout({
       c,
-      title: 'Unsubscribed',
+      title: result ? 'Unsubscribed' : 'Invalid link',
       children: html`
         <section class="section">
           <div class="container narrow-col">
