@@ -200,7 +200,7 @@ test('studio email: subject, each set with quantity and READY or MAKE, shipping,
 
 // Catches (review E1): the switch-off and studio email using their own bag-order rule, so an order whose
 // Square metadata marks it a custom order still takes a ready set and emails the studio as a bag order,
-// while the thank-you (isBagOrder, shared) treats it as a custom order.
+// while the thank-you (paidOrderKind, shared) treats it as a custom order.
 test('an order marked custom_order with a checkout row takes no set and sends no studio order email', async () => {
   await setReady(env.DB as D1Database, 'I1', true);
   bagOrder('O-custom', [{ name: 'Ruby Set', item: 'I1' }]);
@@ -208,6 +208,21 @@ test('an order marked custom_order with a checkout row takes no set and sends no
   assert.equal((await paymentCompleted('O-custom')).status, 200);
   assert.equal(ready('I1'), 1, 'a custom order switched a ready set off');
   assert.equal(studioOrderMails().length, 0, 'a custom order sent the studio a bag order email');
+});
+
+// Catches (#51 review F1): the thank-you and the switch-off each keeping their own list of non-bag kinds,
+// so a kind added to one list only got a gift or custom thank-you while its ready sets were still taken.
+// paidOrderKind is the one rule both read; each kind it knows, with a shop checkout, is never 'set'.
+test('paidOrderKind: gift and custom kinds win over a shop checkout; only a non-quiz checkout is a set', async () => {
+  const { paidOrderKind } = await import('../src/lib/paid-set-orders.ts');
+  const { QUIZ_CART_PREFIX } = await import('../src/lib/style-quiz-orders.ts');
+  const shop = { cart_id: 'cart-1', email: BUYER };
+  assert.equal(paidOrderKind({ fothy_kind: 'gift_set' }, shop), 'gift');
+  assert.equal(paidOrderKind({ fothy_kind: 'gift_subscription' }, shop), 'gift');
+  assert.equal(paidOrderKind({ fothy_kind: 'custom_order' }, shop), 'custom');
+  assert.equal(paidOrderKind({}, shop), 'set');
+  assert.equal(paidOrderKind({}, { cart_id: `${QUIZ_CART_PREFIX}x`, email: BUYER }), null);
+  assert.equal(paidOrderKind({}, null), null);
 });
 
 // Catches: a missing ship-to address left out silently, so the studio ships with no address check.

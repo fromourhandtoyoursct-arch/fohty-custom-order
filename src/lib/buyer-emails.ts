@@ -19,16 +19,15 @@ import { alertFirstName } from './alerts';
 import { escapeAttr, escapeHtml, sendEmail } from './email';
 import { firstWord, parseDeliverOn } from './gift-delivery';
 import { formatMoneyCents } from './money';
-import { fetchSquareOrder, isBagOrder, orderCheckout, takenSetIds } from './paid-set-orders';
+import { fetchSquareOrder, orderCheckout, paidOrderKind, takenSetIds } from './paid-set-orders';
 import { safeLog } from './redact';
 import { bagAllReady, shippingTiming } from './shipping-timing';
 import { easternDate } from './version';
 import type { PaidCustomOrder } from './custom-orders';
+import type { PaidOrderKind } from './paid-set-orders';
 import type { Env } from '../types';
 
 const THANK_YOU_SUBJECT = 'Thank you for your purchase';
-
-type BuyerEmailKind = 'gift' | 'set' | 'custom';
 
 /** The fields of Square's Payment object this email reads. */
 export interface PaidPayment {
@@ -47,7 +46,7 @@ interface SquareOrderPayload {
 }
 
 interface ThankYouContent {
-  kind: BuyerEmailKind;
+  kind: PaidOrderKind;
   orderId: string;
   buyerFirstName: string;
   recipientFirstName: string;
@@ -81,11 +80,8 @@ export async function sendBuyerThankYou(env: Env, payment: PaidPayment, now: Dat
   const meta = order.metadata ?? {};
   const checkout = await orderCheckout(env.DB, orderId);
 
-  let kind: BuyerEmailKind;
-  if (meta['fothy_kind'] === 'gift_set' || meta['fothy_kind'] === 'gift_subscription') kind = 'gift';
-  else if (meta['fothy_kind'] === 'custom_order') kind = 'custom';
-  else if (isBagOrder(meta, checkout)) kind = 'set';
-  else return;
+  const kind = paidOrderKind(meta, checkout);
+  if (!kind) return;
 
   // The payment's email, then the gift form's sender email (#21), then the shop cart's.
   const confirmed = kind === 'custom' ? custom : null;

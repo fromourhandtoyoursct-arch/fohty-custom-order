@@ -1,6 +1,6 @@
 /**
  * A paid bag order's Ready to ship sets and the studio's "New paid order" email (#51), both once per
- * order from the payment webhook (src/routes/webhooks-square.ts). A bag order (isBagOrder, also the
+ * order from the payment webhook (src/routes/webhooks-square.ts). A bag order (paidOrderKind 'set', also the
  * thank-you's set kind in src/lib/buyer-emails.ts) is a shop cart checkout (a checkout_attempts row
  * whose cart is not a quiz plan) that is not a gift or custom order; those and quiz plans get neither.
  *
@@ -54,11 +54,17 @@ export async function orderCheckout(db: D1Database, orderId: string): Promise<Or
   ).bind(orderId).first<OrderCheckout>();
 }
 
-/** A bag order: a shop cart checkout (not a quiz plan) whose Square order is not a gift or custom order. */
-export function isBagOrder(meta: Record<string, string>, checkout: OrderCheckout | null): checkout is OrderCheckout {
+export type PaidOrderKind = 'gift' | 'custom' | 'set';
+
+/**
+ * The paid order's kind, the one rule for the thank-you and the switch-off: a gift or custom order by its
+ * Square metadata, else a bag ('set') order when it has a shop cart checkout (not a quiz plan); null for any other.
+ */
+export function paidOrderKind(meta: Record<string, string>, checkout: OrderCheckout | null): PaidOrderKind | null {
   const kind = meta['fothy_kind'];
-  if (kind === 'gift_set' || kind === 'gift_subscription' || kind === 'custom_order') return false;
-  return !!checkout && !checkout.cart_id.startsWith(QUIZ_CART_PREFIX);
+  if (kind === 'gift_set' || kind === 'gift_subscription') return 'gift';
+  if (kind === 'custom_order') return 'custom';
+  return checkout && !checkout.cart_id.startsWith(QUIZ_CART_PREFIX) ? 'set' : null;
 }
 
 /** The Square order, or null when Square has none (404); any other failure throws. */
@@ -75,7 +81,7 @@ async function paidBagOrder(env: Env, orderId: string): Promise<{ checkout: Orde
   const checkout = await orderCheckout(env.DB, orderId);
   if (!checkout) return null;
   const order = await fetchSquareOrder<PaidOrder>(env, orderId);
-  return order && isBagOrder(order.metadata ?? {}, checkout) ? { checkout, order } : null;
+  return order && paidOrderKind(order.metadata ?? {}, checkout) === 'set' ? { checkout, order } : null;
 }
 
 /** Catalog lines are the sets; the shipping line has no catalog object. */
