@@ -21,6 +21,8 @@ const SIG_KEY = 'sig-key';
 /** Square orders by id, as GET /v2/orders/:id returns them. */
 const orders: Record<string, object> = {};
 let mails: { to: string[]; subject: string; html: string; text?: string }[] = [];
+/** How many more studio sends Resend fails with a 500 (a Resend outage). */
+let failStudioSends = 0;
 let sql: DatabaseSync;
 let env: Record<string, unknown>;
 let eventSeq = 0;
@@ -32,7 +34,12 @@ before(() => {
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input instanceof Request ? input.url : input));
     if (url.href === RESEND) {
-      mails.push(JSON.parse(String(init?.body ?? '{}')));
+      const mail = JSON.parse(String(init?.body ?? '{}'));
+      if (failStudioSends > 0 && mail.to.includes(STUDIO_EMAIL)) {
+        failStudioSends--;
+        return new Response('outage', { status: 500 });
+      }
+      mails.push(mail);
       return Response.json({ id: 'e1' });
     }
     const order = orders[decodeURIComponent(url.pathname.replace('/v2/orders/', ''))];
@@ -50,6 +57,7 @@ after(() => {
 
 beforeEach(() => {
   mails = [];
+  failStudioSends = 0;
   const m = memoryDb();
   sql = m.sql;
   env = {
@@ -105,6 +113,18 @@ test('a CT-taxed bag shipped to NY emails the studio once, with the reference, b
 
   assert.equal((await paymentCompleted('O-ct-ny')).status, 200);
   assert.equal(studioMails().length, 1, 'a repeated webhook sent a second studio email');
+});
+
+// Catches: a failed studio send that keeps its tax_state_emails claim, so Square's retry sends nothing and one Resend outage loses the email for good.
+test('a failed studio send releases the claim and the retried webhook sends the email', async () => {
+  bagOrder('O-fail', 'CT', 'NY');
+  failStudioSends = 1;
+  assert.equal((await paymentCompleted('O-fail')).status, 500, 'a failed send must fail the webhook so Square retries');
+  assert.equal(studioMails().length, 0);
+  assert.equal(sql.prepare(`SELECT COUNT(*) AS n FROM tax_state_emails WHERE square_order_id = 'O-fail'`).get()?.n, 0, 'claim kept after a failed send');
+
+  assert.equal((await paymentCompleted('O-fail')).status, 200);
+  assert.equal(studioMails().length, 1, 'the retried webhook did not send the studio email');
 });
 
 // Bug guard: NY to CO changes no tax (neither is CT), so the studio must not be emailed.
