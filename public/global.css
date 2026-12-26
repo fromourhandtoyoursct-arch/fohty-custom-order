@@ -1503,6 +1503,16 @@ p { margin-bottom: 1em; }
 }
 .subs-gift-foot a { color: #F5F0E8; text-decoration: underline; }
 
+/* The bag's gift box (src/routes/cart.tsx) reuses the classes above but fills the bag's column:
+   no auto margins, and no gift-card heading line over the checkbox. /subscriptions is unchanged. */
+#cart-gift {
+  margin: 8px 0 0; max-width: none; width: 100%; box-sizing: border-box;
+  padding: 18px 24px; border-radius: 12px;
+}
+#cart-gift .gift-inline-form { margin: 0; padding: 0; border: 0; }
+#cart-gift [data-cart-gift-box] { margin: 0 6px 0 0; vertical-align: middle; }
+#cart-gift .co-hint { color: #FFFFFF; }
+
 /* --- Style Quiz (multi-step) --- */
 .sq-page { padding: 48px 0 80px; }
 .sq-wrap { max-width: 760px; margin: 0 auto; padding: 0 var(--pad); }

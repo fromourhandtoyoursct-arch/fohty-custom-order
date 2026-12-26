@@ -109,6 +109,26 @@ test('GET /cart with an item shows "This is a gift" unticked, the five labelled 
   }
 });
 
+// Catches: the bag's gift box shrinking and centering in the bag column (the .subs-gift auto
+// margins), a line over the checkbox (the .gift-inline-form top border), the date hint in muted
+// green on the dark box, or a fix that edits the shared rules and so changes /subscriptions.
+// No layout runs here, so the rules are read from the stylesheet itself.
+test('global.css: the bag gift box fills the column with no line, white hint; /subscriptions rules unchanged', () => {
+  const css = readFileSync(new URL('../public/global.css', import.meta.url), 'utf8');
+  const rule = (sel: string) => {
+    const m = css.match(new RegExp(`\\n${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`));
+    assert.ok(m, `no rule for ${sel} in public/global.css`);
+    return m[1].replace(/\s+/g, ' ').trim();
+  };
+  assert.equal(rule('#cart-gift'), 'margin: 8px 0 0; max-width: none; width: 100%; box-sizing: border-box; padding: 18px 24px; border-radius: 12px;');
+  assert.equal(rule('#cart-gift .gift-inline-form'), 'margin: 0; padding: 0; border: 0;');
+  assert.equal(rule('#cart-gift [data-cart-gift-box]'), 'margin: 0 6px 0 0; vertical-align: middle;');
+  assert.equal(rule('#cart-gift .co-hint'), 'color: #FFFFFF;');
+  assert.match(rule('.subs-gift'), /margin: 32px auto; max-width: calc\(var\(--max\) - 96px\);/);
+  assert.match(rule('.gift-inline-form'), /margin-top: 18px; padding-top: 18px; border-top: 1px solid rgba\(255, 255, 255, 0\.2\);/);
+  assert.match(rule('.co-hint'), /color: #8aa898;/);
+});
+
 // Catches: the reveal script leaving the fields shown while the box is unticked, or hidden once ticked.
 test('public/js/cart.js hides the gift fields while the box is unticked and shows them when ticked', () => {
   const listeners: Record<string, () => void> = {};
