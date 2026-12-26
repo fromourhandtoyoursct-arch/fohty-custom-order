@@ -97,45 +97,11 @@ checkout.get('/', async (c) => {
     );
   }
 
-  // If signed-in user picked "Use your account", short-circuit to payment review.
-  if (mode === 'signin' && signedIn) {
-    return c.html(
-      Layout({
-        c,
-        title: 'Review your order',
-        children: html`
-          <section style="padding-bottom: 64px;">
-            <div class="wrap">
-              <div class="pagehead">
-                <span class="eyebrow">Checkout · Signed in</span>
-                <h1>One last step.</h1>
-              </div>
-              <div class="co-grid">
-                <div class="co-main">
-                  <a class="btn-link co-back" href="/checkout">← Change</a>
-                  <div class="co-review">
-                    <span class="eyebrow">Payment</span>
-                    <h2 class="co-review-head">Ready to pay?</h2>
-                    <div class="co-review-box">
-                      <p>You'll complete shipping &amp; payment on our secure Square page. We never see your card number, promise.</p>
-                      <form method="post" action="/checkout">
-                        <input type="hidden" name="_csrf" value="${token}">
-                        <input type="hidden" name="mode" value="signin">
-                        <button type="submit" class="btn btn-primary btn-lg btn-block" ${hydrated.any_unavailable ? 'disabled aria-disabled="true"' : ''}>Pay ${formatMoneyCents(totalCents)} on Square →</button>
-                      </form>
-                    </div>
-                  </div>
-                </div>
-                ${renderSidebar(hydrated, shippingCents, totalCents, gift)}
-              </div>
-            </div>
-          </section>`,
-      })
-    );
-  }
-
-  // Guest 4-step flow: Contact → Address → Shipping → Payment
-  if (mode === 'guest') {
+  // 4-step flow: Contact → Address → Shipping → Payment, for a guest and for a signed-in
+  // buyer who picked "Use your account" (the account's email filled in and fixed).
+  const account = mode === 'signin' && signedIn;
+  if (mode === 'guest' || account) {
+    const heading = account ? 'Checkout · Signed in' : 'Checkout · Guest';
     const errorCode = String(c.req.query('error') ?? '');
     const errorField = String(c.req.query('field') ?? '');
     const errorMsg = errorMessageFor(errorCode);
@@ -145,12 +111,12 @@ checkout.get('/', async (c) => {
     return c.html(
       Layout({
         c,
-        title: 'Checkout · Guest',
+        title: heading,
         children: html`
           <section style="padding-bottom: 64px;">
             <div class="wrap">
               <div class="pagehead">
-                <span class="eyebrow">Checkout · Guest</span>
+                <span class="eyebrow">${heading}</span>
                 <h1>Where should we send it?</h1>
               </div>
               ${errorMsg
@@ -172,15 +138,19 @@ checkout.get('/', async (c) => {
 
                   <form class="co-guest-form" method="post" action="/checkout">
                     <input type="hidden" name="_csrf" value="${token}">
-                    <input type="hidden" name="mode" value="guest">
+                    <input type="hidden" name="mode" value="${account ? 'signin' : 'guest'}">
                     <input type="hidden" name="shipping_method" value="standard" data-ship-method-input>
 
                     <section class="co-step-pane on" data-step-pane="1">
-                      <span class="eyebrow">Guest checkout</span>
+                      <span class="eyebrow">${account ? 'Your account' : 'Guest checkout'}</span>
                       <h2 class="co-review-head">What's your email?</h2>
-                      <p class="co-signin-link">Already have an account? <a href="/login?return_to=%2Fcheckout%3Fmode%3Dsignin">Sign in</a></p>
+                      ${account
+                        ? ''
+                        : html`<p class="co-signin-link">Already have an account? <a href="/login?return_to=%2Fcheckout%3Fmode%3Dsignin">Sign in</a></p>`}
                       <div class="fld"><label for="co-email">Email</label>
-                        <input id="co-email" name="email" type="email" required maxlength="200" placeholder="you@there.com" aria-describedby="co-email-err">
+                        ${account
+                          ? html`<input id="co-email" name="email" type="email" required readonly maxlength="200" value="${c.get('user_email') ?? ''}" aria-describedby="co-email-err">`
+                          : html`<input id="co-email" name="email" type="email" required maxlength="200" placeholder="you@there.com" aria-describedby="co-email-err">`}
                         <p class="co-inline-error" id="co-email-err" hidden>Please enter a valid email address.</p>
                       </div>
                       <label class="co-checkbox">
@@ -347,14 +317,14 @@ checkout.post('/', async (c) => {
   const form = await c.req.parseBody().catch(() => ({}));
   const submittedEmail = String((form as any).email ?? '').trim().toLowerCase();
   const optIn = String((form as any).newsletter_opt_in ?? '') === '1';
-  let buyerEmail = EMAIL_RE.test(submittedEmail) ? submittedEmail : undefined;
-  // Signed-in checkouts don't include an email field: look it up so the order-confirmation
-  // webhook has somewhere to send the receipt.
+  // A signed-in checkout ("Use your account") is kept under the account's email, whatever the
+  // form sent; a signed-in guest checkout falls back to it so the receipt has somewhere to go.
   const userId = c.get('user_id');
-  if (!buyerEmail && userId) {
-    const u = await c.env.DB.prepare(`SELECT email FROM users WHERE id = ?`).bind(userId).first<{ email: string }>().catch(() => null);
-    if (u?.email && EMAIL_RE.test(u.email)) buyerEmail = u.email.toLowerCase();
-  }
+  const accountEmail = userId ? c.get('user_email')?.toLowerCase() : undefined;
+  const submitted = EMAIL_RE.test(submittedEmail) ? submittedEmail : undefined;
+  const buyerEmail = String((form as any).mode ?? '') === 'signin' && accountEmail
+    ? accountEmail
+    : submitted ?? accountEmail;
   const shippingMethod = String((form as any).shipping_method ?? '').trim() === 'rush' ? 'rush' : 'standard';
   // A code or full name; null for anything else, refused below so Square never gets a wrong state.
   const state = stateCode(String((form as any).state ?? ''));

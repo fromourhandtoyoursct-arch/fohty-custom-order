@@ -9,7 +9,12 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { build } from 'esbuild';
 import { Hono } from 'hono';
+import '../scripts/ts-hooks.mjs';
 import { memoryDb } from './helpers/memory-db.ts';
+import { signedIn } from './helpers/signed-in.ts';
+
+// Imported after the hooks: a static import would resolve checkout.ts's extensionless imports first.
+const { SHIPPING_RUSH_CENTS } = await import('../src/lib/checkout.ts');
 
 type App = { request: (path: string, init: RequestInit, env: object, ctx: object) => Promise<Response> };
 let checkoutApp: App;
@@ -51,12 +56,12 @@ function page(app: App, path: string) {
     .then(async (r) => { assert.equal(r.status, 200, path); return r.text(); });
 }
 
-test('checkout pages (chooser, guest with email error, sign-in, signed-in review) print no em dash', async () => {
+test('checkout pages (chooser, guest with email error, sign-in, signed-in steps) print no em dash', async () => {
   const pages = {
     chooser: await page(checkoutApp, '/'),
     guestWithError: await page(checkoutApp, '/?mode=guest&error=email_invalid&field=email'),
     signin: await page(checkoutApp, '/?mode=signin'),
-    signedInReview: await page(signedInApp, '/?mode=signin'),
+    signedInSteps: await page(signedInApp, '/?mode=signin'),
   };
   // Only the route's own <main>: the shared layout's bag drawer placeholders are another slice of #9.
   for (const [name, full] of Object.entries(pages)) {
@@ -179,8 +184,11 @@ const SET = {
   related_objects: [{ id: 'I1', type: 'ITEM', item_data: { name: 'Ruby Set' } }],
 };
 
-/** POSTs the guest checkout form with `state`, with Square's payment link call stubbed; returns the response and Square's bodies. */
-async function postGuest(state: string) {
+/**
+ * POSTs the guest checkout form with `state`, with Square's payment link call stubbed; returns the response and Square's bodies.
+ * `fields` replaces form fields, `app` and `db` post as another buyer (signed in) over a given D1.
+ */
+async function postGuest(state: string, fields: Record<string, string> = {}, app: App = checkoutApp, db = memoryDb().db) {
   const bodies: Record<string, any>[] = [];
   const realFetch = globalThis.fetch;
   const realLog = console.log;
@@ -194,9 +202,10 @@ async function postGuest(state: string) {
   try {
     const body = new URLSearchParams({
       mode: 'guest', email: 'ana@gmail.com', first_name: 'Ana', last_name: 'B', address: '12 Elm St', city: 'Hartford', state, zip: '06103', shipping_method: 'standard',
+      ...fields,
     });
-    const env = { ...ENV, DB: memoryDb().db, SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't', SQUARE_LOCATION_ID: 'L1' };
-    const res = await checkoutApp.request('/', {
+    const env = { ...ENV, DB: db, SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't', SQUARE_LOCATION_ID: 'L1' };
+    const res = await app.request('/', {
       method: 'POST', body, headers: { Cookie: `__Host-cart=${CART_ID}`, 'content-type': 'application/x-www-form-urlencoded' },
     }, env, CTX);
     return { res, bodies };
@@ -222,6 +231,40 @@ test('POST /checkout: "connecticut " reaches Square as CT', async () => {
   const { res, bodies } = await postGuest('connecticut ');
   assert.equal(res.headers.get('location'), 'https://square.link/u/PL1');
   assert.equal(bodies[0].pre_populated_data.buyer_address.administrative_district_level_1, 'CT');
+});
+
+// Catches (#50 D4): "Use your account" skipping straight to a Pay button with no Contact, Address
+// or Shipping step, so a signed-in buyer could give no state and could not pick Rush.
+test('signed-in checkout shows the four steps with the account email fixed and Rush on offer', async () => {
+  const html = await page(signedIn(checkoutApp, 7, 'ana@gmail.com'), '/?mode=signin');
+  assert.match(html, /<span class="eyebrow">Checkout · Signed in<\/span>/);
+  for (const label of ['1 · Contact', '2 · Address', '3 · Shipping', '4 · Payment']) assert.ok(html.includes(label), label);
+  assert.match(html, /<input type="hidden" name="mode" value="signin">/);
+  assert.match(html, /<input id="co-email" name="email" type="email" required readonly[^>]*value="ana@gmail.com"/);
+  assert.match(html, /<input id="co-state" name="state" required/);
+  assert.match(html, /data-ship-choose="rush"/);
+  assert.doesNotMatch(html, /Already have an account\?/);
+});
+
+// Catches (#50 D4): a signed-in post sending no address (so no state for the tax helper) or only
+// Standard shipping, a typed email replacing the account's, or the attempt losing its user_id.
+test('POST /checkout signed in: address with state, Rush and the account email reach Square, user_id saved', async () => {
+  const { sql, db } = memoryDb();
+  // A linked Square customer, so checkout makes no customer call to Square.
+  const userId = Number(sql.prepare(`INSERT INTO users (email, square_customer_id) VALUES (?, ?)`).run('ana@gmail.com', 'C1').lastInsertRowid);
+  const app = signedIn(checkoutApp, userId, 'ana@gmail.com');
+  const { res, bodies } = await postGuest('Connecticut', { mode: 'signin', email: 'other@gmail.com', shipping_method: 'rush' }, app, db);
+  assert.equal(res.headers.get('location'), 'https://square.link/u/PL1');
+  const body = bodies[0];
+  assert.deepEqual(body.pre_populated_data, {
+    buyer_email: 'ana@gmail.com',
+    buyer_address: { first_name: 'Ana', last_name: 'B', address_line_1: '12 Elm St', locality: 'Hartford', administrative_district_level_1: 'CT', postal_code: '06103', country: 'US' },
+  });
+  const ship = body.order.line_items.at(-1);
+  assert.deepEqual([ship.name, ship.base_price_money.amount], ['Rush Shipping', SHIPPING_RUSH_CENTS]);
+  assert.equal(body.order.metadata.fothy_shipping_method, 'rush');
+  const attempt = sql.prepare(`SELECT user_id FROM checkout_attempts`).all();
+  assert.deepEqual(attempt.map((r) => r.user_id), [userId]);
 });
 
 // Issue #15: the "We couldn't continue" banner from ?error=email_invalid stayed over the
