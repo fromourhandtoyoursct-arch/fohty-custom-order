@@ -1,4 +1,5 @@
-// Inspiration photos saved to R2 (ORDER_PHOTOS) and shown on /admin/orders. The
+// Inspiration photos saved to R2 (ORDER_PHOTOS) and shown on /admin/orders, and the
+// multipart submit's repeated style and finish fields (#46). The
 // .tsx routes use extensionless imports Node cannot load, so they are bundled once
 // with esbuild (installed with wrangler) and driven with app.request(), over the
 // in-memory D1 (real migrations) and R2 of test/helpers.
@@ -15,6 +16,7 @@ import { signedIn } from './helpers/signed-in.ts';
 
 type App = { request: (path: string, init: RequestInit, env: object, ctx: object) => Promise<Response> };
 let customOrder: App;
+let customOrderCsrf: App;
 let admin: Parameters<Hono['route']>[1];
 
 const RESEND = 'https://api.resend.com/emails';
@@ -31,16 +33,23 @@ const realWarn = console.warn;
 
 before(async () => {
   const out = await build({
-    entryPoints: ['src/routes/custom-order.tsx', 'src/routes/admin.tsx'],
+    entryPoints: ['src/routes/custom-order.tsx', 'src/routes/admin.tsx', 'src/lib/csrf.ts'],
     bundle: true, format: 'esm', platform: 'node', write: false, outdir: 'out', logLevel: 'silent',
   });
   const load = async (name: string) => {
-    const file = out.outputFiles.find((f) => f.path.endsWith(`${name}.js`));
+    const file = out.outputFiles.find((f) => f.path.endsWith(`/${name}.js`));
     assert.ok(file, `no bundle for ${name}`);
-    return (await import(`data:text/javascript;base64,${Buffer.from(file.text).toString('base64')}`)).default;
+    return import(`data:text/javascript;base64,${Buffer.from(file.text).toString('base64')}`);
   };
-  customOrder = signedIn(await load('custom-order'));
-  admin = await load('admin');
+  const route = await load('custom-order');
+  customOrder = signedIn(route.default);
+  // /custom-order behind the global csrf middleware, as src/index.ts mounts it: csrf parses
+  // the multipart body before the handler does.
+  const withCsrf = new Hono();
+  withCsrf.use('*', (await load('csrf')).csrf);
+  withCsrf.route('/', route.default);
+  customOrderCsrf = signedIn(withCsrf as unknown as App);
+  admin = (await load('admin')).default;
   console.warn = () => {};
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
@@ -144,6 +153,67 @@ test('submit with ORDER_PHOTOS unbound: names only, studio asked to get the imag
   assert.deepEqual(savedOrder(sql).photoNames, ['one.png', 'two.png']);
   assert.match(mailTo(STUDIO_EMAIL), /reply with the images/);
   assert.doesNotMatch(mailTo(ORDER.email), /Have inspiration photos|reply to this email with images/);
+});
+
+/** A submit whose `lists` fields are sent once per value, as the browser sends checked checkboxes. */
+function submitLists(lists: Record<string, string[]>, files: File[] = [], fields: Record<string, string> = ORDER): RequestInit {
+  const init = submit(fields, files);
+  for (const [k, vs] of Object.entries(lists)) for (const v of vs) (init.body as FormData).append(k, v);
+  return init;
+}
+
+const briefOf = (sql: DatabaseSync) =>
+  JSON.parse((sql.prepare(`SELECT brief_json FROM custom_orders`).get() as { brief_json: string }).brief_json);
+
+// Catches #46: parseBody() (here after csrf's own parse, as on the site) keeping only the last
+// style and finish, an unknown value kept, the form's order lost, or a single field sent twice read as a list.
+test('submit through csrf keeps every chosen style and finish in the saved order, studio email and /admin/orders', async () => {
+  const { store, bucket } = memoryBucket();
+  const { sql, db } = memoryDb();
+  addUser(sql, ORDER.email); // the signed-in account (id 1) the order is saved under
+  const studioId = addUser(sql, STUDIO_EMAIL);
+  const init = submitLists(
+    { styles: ['Ombre / Gradient', 'Made Up', 'French Tip'], finishes: ['Matte', 'Glossy', 'Chrome'], shape: ['Coffin', 'Almond'] },
+    [png('one.png'), png('two.png'), png('three.png')],
+    { ...ORDER, _csrf: 'csrftok' },
+  );
+  // The site's form sends its token as the _csrf field, with no x-csrf-token header.
+  init.headers = { cookie: '__Host-csrf=csrftok' };
+  const res = await call(customOrderCsrf, '/submit', init, env(db, bucket));
+  assert.equal(res.headers.get('location'), '/custom-order/thanks');
+  const brief = briefOf(sql);
+  assert.deepEqual(brief.styles, ['French Tip', 'Ombre / Gradient']);
+  assert.deepEqual(brief.finishes, ['Glossy', 'Matte', 'Chrome']);
+  assert.equal(brief.shape, 'Almond');
+  assert.deepEqual(brief.photoNames, ['one.png', 'two.png', 'three.png']);
+  assert.equal(store.size, 3);
+  const studio = mailTo(STUDIO_EMAIL);
+  assert.match(studio, /French Tip, Ombre \/ Gradient/);
+  assert.match(studio, /Glossy, Matte, Chrome/);
+  assert.doesNotMatch(studio, /Made Up/);
+  const page = await (await call(adminApp(studioId), '/admin/orders', {}, env(db, bucket))).text();
+  assert.match(page, /French Tip, Ombre \/ Gradient/);
+  assert.match(page, /Glossy, Matte, Chrome/);
+});
+
+/** Submits `styles` alone and returns the saved brief's styles and finishes. */
+async function savedLists(styles: string[]) {
+  const { sql, db } = memoryDb();
+  addUser(sql, ORDER.email);
+  const res = await call(customOrder, '/submit', submitLists({ styles }), env(db));
+  assert.equal(res.headers.get('location'), '/custom-order/thanks', `styles ${JSON.stringify(styles)}`);
+  const brief = briefOf(sql);
+  return [brief.styles, brief.finishes];
+}
+
+// Catches #46's list reading dropping a lone checkbox, which arrives as a string, not a list.
+test('submit with one style saves that one style', async () => {
+  assert.deepEqual(await savedLists(['French Tip']), [['French Tip'], []]);
+});
+
+// Catches #46's list reading refusing, or inventing a value for, an order with no style chosen.
+test('submit with no style saves empty style and finish lists', async () => {
+  assert.deepEqual(await savedLists([]), [[], []]);
 });
 
 // Catches: the form never sending the files, or the names-only wording shown when photos really upload.

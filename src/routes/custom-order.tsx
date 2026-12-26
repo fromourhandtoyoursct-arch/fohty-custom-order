@@ -333,13 +333,16 @@ customOrder.post('/submit', requireAuthFrom('/custom-order'), async (c) => {
     return c.redirect('/custom-order?error=rate_limited', 303);
   }
 
+  // parseBody() gives a field sent twice as its last value: right for single fields.
   const form = await c.req.parseBody();
   const get = (k: string) => String(form[k] ?? '').trim().slice(0, 2000);
-  const getList = (k: string): string[] => {
-    const v = form[k];
-    if (Array.isArray(v)) return v.map((x) => String(x).slice(0, 80));
-    if (typeof v === 'string') return [v.slice(0, 80)];
-    return [];
+  // Repeated fields (the styles and finishes checkboxes, the photos) are read with getAll,
+  // as parseBody() keeps only the last one (#46).
+  const fd = await c.req.formData();
+  // The chosen options of a checkbox group, in the form's order; a value not in `options` is dropped.
+  const getList = (k: string, options: string[]): string[] => {
+    const chosen = new Set(fd.getAll(k));
+    return options.filter((o) => chosen.has(o));
   };
 
   const firstName = get('firstName');
@@ -350,8 +353,8 @@ customOrder.post('/submit', requireAuthFrom('/custom-order'), async (c) => {
   const length = get('length');
   const quantity = get('quantity');
   const deadline = get('deadline');
-  const styles = getList('styles');
-  const finishes = getList('finishes');
+  const styles = getList('styles', STYLES);
+  const finishes = getList('finishes', FINISHES);
   const uniformity = get('uniformity');
   const dreamDesign = get('dreamDesign');
   const fingers = {
@@ -384,7 +387,7 @@ customOrder.post('/submit', requireAuthFrom('/custom-order'), async (c) => {
   // With the bucket bound the images themselves are sent; with none sent (or no bucket),
   // the names the page captured are kept as before and list as "photo not saved".
   const bucket = c.env.ORDER_PHOTOS;
-  const uploaded = bucket ? await savePhotos(bucket, ref, (await c.req.formData()).getAll('photos')) : [];
+  const uploaded = bucket ? await savePhotos(bucket, ref, fd.getAll('photos')) : [];
   const photoNames = uploaded.length > 0 ? uploaded : namedPhotos;
 
   // Persist the brief so it shows up in /account, under the signed-in account (requireAuth).
