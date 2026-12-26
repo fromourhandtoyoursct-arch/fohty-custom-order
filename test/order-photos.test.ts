@@ -205,6 +205,23 @@ test('submit: a file of the wrong type or over 10MB is not attached and is named
   assert.deepEqual(briefOf(sql).attachedPhotos, [0]);
 });
 
+// Catches #52: an iPhone HEIC the browser labels application/octet-stream left out, or a
+// generic or wrong type let through because its extension is on the list.
+test('submit: IMG.HEIC as application/octet-stream is attached as .heic; notes.txt as octet-stream and a.jpg as text/plain are not', async () => {
+  const { sql, db } = memoryDb();
+  addUser(sql, ORDER.email);
+  const files = [
+    new File(['h'], 'IMG.HEIC', { type: 'application/octet-stream' }),
+    new File(['t'], 'notes.txt', { type: 'application/octet-stream' }),
+    new File(['j'], 'a.jpg', { type: 'text/plain' }),
+  ];
+  await call(customOrder, '/submit', submit(ORDER, files), env(db));
+  const [studio] = studioMails();
+  assert.deepEqual(studio.attachments?.map((a) => a.filename.split('-').pop()), ['1.heic']);
+  assert.match(studio.html, /<li>notes\.txt \(not attached\)<\/li><li>a\.jpg \(not attached\)<\/li>/);
+  assert.deepEqual(briefOf(sql).attachedPhotos, [0]);
+});
+
 // Catches #49: a studio email lost when Resend refuses the one with photos, a retry that
 // still carries them, or the saved brief still saying they were sent with the email.
 test('submit: a refused send with attachments is sent once more without them, and the order is saved', async () => {

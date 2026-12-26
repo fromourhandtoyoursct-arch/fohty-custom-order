@@ -102,6 +102,19 @@ test('wrong type, wrong size, past 12 or past the total: held back with the note
   assert.equal(t.parts['[data-co-photo-skipped]'].hidden, false);
 });
 
+// Catches #52: the page holding back a HEIC the browser labels application/octet-stream,
+// or keeping a generic or wrong-typed file the server then refuses.
+test('IMG.HEIC as application/octet-stream stays in the input; notes.txt as octet-stream and a.jpg as text/plain are held back', async () => {
+  const s = load(false);
+  await s.pick([
+    { name: 'IMG.HEIC', type: 'application/octet-stream', size: 10 },
+    { name: 'notes.txt', type: 'application/octet-stream', size: 10 },
+    { name: 'a.jpg', type: 'text/plain', size: 10 },
+  ]);
+  assert.deepEqual(s.sent(), ['IMG.HEIC:application/octet-stream']);
+  assert.equal(s.parts['[data-co-photo-skipped]'].hidden, false);
+});
+
 // Catches: an iPhone HEIC sent as HEIC (a broken thumbnail outside Safari) when this browser could convert it.
 test('a HEIC is sent as JPEG where the browser decodes it, and as HEIC where it cannot', async () => {
   const heic = (): Photo => ({ name: 'IMG_0001.HEIC', type: 'image/heic', size: 2000 });

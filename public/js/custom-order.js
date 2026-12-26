@@ -128,9 +128,9 @@
       });
     }).catch(function () { return f; });
   }
-  // The server's own check (src/lib/order-photos.ts pickPhotos): the MIME type, or the extension when there is none.
+  // The server's own check (src/lib/order-photos.ts pickPhotos): the MIME type, or the extension when there is none or only application/octet-stream.
   function typeOk(f) {
-    return f.type ? accept.indexOf(f.type) >= 0 : accept.indexOf('.' + (f.name.split('.').pop() || '').toLowerCase()) >= 0;
+    return f.type && f.type !== 'application/octet-stream' ? accept.indexOf(f.type) >= 0 : accept.indexOf('.' + (f.name.split('.').pop() || '').toLowerCase()) >= 0;
   }
   function allowed(f) {
     return typeOk(f) && f.size > 0 && f.size <= maxBytes;

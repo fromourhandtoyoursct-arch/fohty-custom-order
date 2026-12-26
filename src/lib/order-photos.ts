@@ -27,9 +27,9 @@ export function photoKey(ref: string, n: number): string {
   return `${ref}/${n}`;
 }
 
-/** The stored type of a PNG, JPG or HEIC upload, by its MIME type or, when the browser sent none, its extension; null for any other file. */
+/** The stored type of a PNG, JPG or HEIC upload, by its MIME type or, when the browser sent none or only the generic application/octet-stream, its extension; null for any other file. */
 export function photoType(file: File): string | null {
-  if (file.type) return TYPES[file.type] ?? null;
+  if (file.type && file.type !== 'application/octet-stream') return TYPES[file.type] ?? null;
   return EXTENSIONS[file.name.split('.').pop()?.toLowerCase() ?? ''] ?? null;
 }
 
