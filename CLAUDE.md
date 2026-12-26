@@ -255,6 +255,7 @@ Background: #3d6b4f
 ### Tax
 - Decided by the ship-to state we take (bag checkout address, style quiz address, custom order brief/Confirm state): Connecticut orders carry Square's "FOHTY" tax (`SQUARE_CT_TAX_ID` in wrangler.jsonc) on the whole order, shipping included; every other state pays no tax. Square's own tax rules are off (`auto_apply_taxes: false`). One helper: `orderTax` in src/lib/tax.ts
 - With `SQUARE_CT_TAX_ID` empty or no known state, no payment link is made: the buyer gets the usual payment error and a log line is written
+- The state used is kept with the order (`checkout_attempts.tax_state`, a custom order's brief `state`). When a paid order's Square shipping state is on the other side of CT from it, STUDIO_EMAIL gets one email (order reference, both states, "the tax may need a correction"); no refund or charge is made. src/lib/tax-state-email.ts
 - Gift purchases carry no tax
 - Pages still say "Tax: Calculated at checkout"
 - Do NOT hardcode tax rates: the rate lives in Square only

@@ -10,6 +10,7 @@ import { formatMoneyCents } from '../lib/money';
 import { sendGiftForOrder } from '../lib/gift-delivery';
 import { markGiftPurchasePaid } from '../lib/gift-purchases';
 import { sendTrackingForOrder } from '../lib/tracking-email';
+import { sendTaxStateEmail } from '../lib/tax-state-email';
 import { alertFirstName, sendStudioAlert, squareOrderUrl } from '../lib/alerts';
 import { squareFetch } from '../lib/square';
 import { listSubscriptionPlans } from '../lib/subscriptions';
@@ -212,7 +213,13 @@ async function handlePaymentEvent(env: Env, event: SquareWebhookEvent): Promise<
       );
     }
 
+    // The studio's "tax may need a correction" email, once, when Square's shipping state is on the
+    // other side of CT from the state the tax used (src/lib/tax-state-email.ts). A failure is thrown
+    // at the end, after the steps above, so Square retries it.
+    const taxStateError = await sendTaxStateEmail(env, payment.order_id).then(() => null, (err: unknown) => err);
+
     if (thankYouError) throw thankYouError;
+    if (taxStateError) throw taxStateError;
   }
 }
 

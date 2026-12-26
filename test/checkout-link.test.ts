@@ -52,8 +52,9 @@ test('createCheckoutLink: catalog lines plus shipping, cart metadata, link recor
   assert.equal(order.metadata.fothy_gift, undefined, 'no fothy_gift for a bag without gift details');
   assert.deepEqual(order.taxes, [{ catalog_object_id: 'TAX-CT', scope: 'ORDER' }]);
   assert.deepEqual(order.pricing_options, { auto_apply_taxes: false });
-  const row = sql.prepare(`SELECT cart_id, cart_version, status, square_order_id FROM checkout_attempts`).get();
-  assert.deepEqual({ ...row }, { cart_id: 'cart1', cart_version: 3, status: 'created', square_order_id: 'ORD9' });
+  // tax_state (#50 D6): the state the tax used, kept with the attempt for the paid-order state check.
+  const row = sql.prepare(`SELECT cart_id, cart_version, status, square_order_id, tax_state FROM checkout_attempts`).get();
+  assert.deepEqual({ ...row }, { cart_id: 'cart1', cart_version: 3, status: 'created', square_order_id: 'ORD9', tax_state: 'CT' });
 });
 
 // Catches (#45 D1): a guest checkout that typed an address turning Square's address form

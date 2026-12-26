@@ -21,6 +21,7 @@ import { squareFetch, SquareApiError } from './square';
 import { ensureUserHasSquareCustomer } from './customers';
 import { freezeAttemptGift, loadCartGift, type GiftDetails } from './cart-gift';
 import { orderTax, type OrderTax } from './tax';
+import { stateCode } from './us-states';
 import type { Cart, Env, HydratedCart } from '../types';
 
 /** What checkout charges for shipping; the bag page and drawer show the standard amount. No free-shipping threshold. */
@@ -254,6 +255,10 @@ export async function createPaymentLink(
     await env.DB.prepare(`UPDATE checkout_attempts SET status='failed', updated_at=unixepoch() WHERE idempotency_key = ?`).bind(idempotencyKey).run();
     throw new CheckoutError('square_failure', PAYMENT_LINK_ERROR);
   }
+  // The state the tax was decided by, kept with the attempt: a paid order Square ships to a state
+  // on the other side of CT gets the studio's "tax may need a correction" email (src/lib/tax-state-email.ts).
+  // orderTax threw above for any state stateCode does not read, so this is a code.
+  const taxState = stateCode(opts.buyerAddress?.administrative_district_level_1 ?? '');
 
   // Freeze the gift before Square makes the order, so a paid gift order always has its details.
   if (opts.gift) await freezeAttemptGift(env.DB, idempotencyKey, opts.gift);
@@ -348,9 +353,9 @@ export async function createPaymentLink(
 
   await env.DB.prepare(
     `UPDATE checkout_attempts
-       SET status='created', payment_link_id=?, payment_link_url=?, square_order_id=?, updated_at=unixepoch()
+       SET status='created', payment_link_id=?, payment_link_url=?, square_order_id=?, tax_state=?, updated_at=unixepoch()
        WHERE idempotency_key = ?`
-  ).bind(link.id, link.url, link.order_id ?? null, idempotencyKey).run();
+  ).bind(link.id, link.url, link.order_id ?? null, taxState, idempotencyKey).run();
 
   return {
     paymentLinkUrl: link.url,
