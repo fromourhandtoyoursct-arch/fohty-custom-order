@@ -31,6 +31,8 @@ export interface Env {
   SQUARE_API_BASE: string;
   SQUARE_VERSION: string;
   SQUARE_LOCATION_ID: string;
+  /** Square's Connecticut sales tax (catalog TAX id) put on CT orders (src/lib/tax.ts); empty, no link is made. */
+  SQUARE_CT_TAX_ID: string;
   SITE_ORIGIN: string;
   WEBHOOK_NOTIFICATION_URL: string;
   EMAIL_FROM: string;

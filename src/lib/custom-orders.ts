@@ -6,6 +6,7 @@ import { parseDeliverOn } from './gift-delivery';
 import { formatMoneyCents } from './money';
 import { sizesLine } from './nail-sizes';
 import { SquareApiError, squareFetch } from './square';
+import { orderTax } from './tax';
 import { stateCode } from './us-states';
 import { easternDate, formatEastern } from './version';
 import type { Env } from '../types';
@@ -89,11 +90,14 @@ export function parseDollarsToCents(text: string): number | null {
  * Makes the Square payment link the studio sends a custom order's buyer. Its order
  * carries metadata fothy_kind custom_order and the custom order id, which is how the
  * payment webhook knows to send the custom thank-you (src/lib/buyer-emails.ts).
- * The buyer's email is prefilled so Square's payment carries it. Square errors throw.
+ * The buyer's email is prefilled so Square's payment carries it. The tax comes from the
+ * confirmed ship-to state (orderTax, src/lib/tax.ts). Square errors throw, as does a state or
+ * SQUARE_CT_TAX_ID orderTax cannot use (before Square is called).
  */
 export async function createCustomOrderPayLink(
-  env: Env, order: { id: string; email: string }, amountCents: number
+  env: Env, order: { id: string; email: string }, amountCents: number, state: string
 ): Promise<{ url: string; id: string; orderId: string }> {
+  const tax = orderTax(env.SQUARE_CT_TAX_ID, state);
   const resp = await squareFetch<{ payment_link?: { url?: string; id?: string; order_id?: string } }>(env, '/v2/online-checkout/payment-links', {
     method: 'POST',
     idempotencyKey: crypto.randomUUID(),
@@ -103,8 +107,7 @@ export async function createCustomOrderPayLink(
         reference_id: order.id,
         line_items: [{ name: 'Custom set', quantity: '1', base_price_money: { amount: amountCents, currency: 'USD' } }],
         metadata: { fothy_kind: 'custom_order', fothy_custom_order_id: order.id },
-        // Square adds the tax; none is set here.
-        pricing_options: { auto_apply_taxes: true },
+        ...tax,
       },
       checkout_options: { ask_for_shipping_address: true, allow_tipping: false },
       pre_populated_data: { buyer_email: order.email },
@@ -168,7 +171,7 @@ export async function confirmCustomOrder(
 
   let link: { url: string; id: string; orderId: string };
   try {
-    link = await createCustomOrderPayLink(env, order, cents);
+    link = await createCustomOrderPayLink(env, order, cents, state);
   } catch (err) {
     console.warn('custom_order.confirm.square_failed', { order_id: order.id, error: err instanceof Error ? err.message : String(err) });
     await env.DB.prepare(

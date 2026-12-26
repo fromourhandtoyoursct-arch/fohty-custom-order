@@ -19,6 +19,7 @@ import { sha256Hex } from './crypto';
 import { squareFetch, SquareApiError } from './square';
 import { ensureUserHasSquareCustomer } from './customers';
 import { freezeAttemptGift, loadCartGift, type GiftDetails } from './cart-gift';
+import { orderTax, type OrderTax } from './tax';
 import type { Cart, Env, HydratedCart } from '../types';
 
 /** What checkout charges for shipping; the bag page and drawer show the standard amount. No free-shipping threshold. */
@@ -97,8 +98,11 @@ function classifySquareError(err: SquareApiError): { code: CheckoutError['code']
       return { code: 'address_invalid', field: 'address', message: 'We couldn\'t validate that shipping address. Please check the street, city, state, and ZIP.' };
     }
   }
-  return { code: 'square_failure', field: undefined, message: 'Something went wrong creating your payment link. Please try again. If it keeps happening, email noreply@fromourhandtoyours.com.' };
+  return { code: 'square_failure', field: undefined, message: PAYMENT_LINK_ERROR };
 }
+
+/** The buyer's message when no payment link could be made and there is nothing for them to fix. */
+const PAYMENT_LINK_ERROR = 'Something went wrong creating your payment link. Please try again. If it keeps happening, email noreply@fromourhandtoyours.com.';
 
 export interface BuyerAddressInput {
   first_name?: string;
@@ -155,7 +159,8 @@ export async function createCheckoutLink(
  * The Square Payment Link for one set of line items plus the chosen shipping line,
  * claimed and recorded in checkout_attempts under `idempotencyKey` (steps 4 to 6 above).
  * createCheckoutLink calls it for the shop cart; the style quiz for its plan, with a
- * `quiz:<id>` cartId and one priced line (autoApplyTaxes so Square adds the tax).
+ * `quiz:<id>` cartId and one priced line. The tax comes from buyerAddress's state (orderTax,
+ * src/lib/tax.ts); with no state or no SQUARE_CT_TAX_ID the attempt fails and no link is made.
  */
 export async function createPaymentLink(
   env: Env,
@@ -165,7 +170,6 @@ export async function createPaymentLink(
     cartVersion: number;
     lineItems: Array<Record<string, unknown>>;
     currency: string;
-    autoApplyTaxes?: boolean;
     /** The bag's gift details: frozen onto this attempt and flagged with fothy_gift. */
     gift?: GiftDetails | null;
   }
@@ -218,6 +222,15 @@ export async function createPaymentLink(
       return { paymentLinkUrl: cur.payment_link_url, paymentLinkId: '', squareOrderId: undefined, idempotencyKey, reused: true };
     }
     throw new CheckoutError('square_failure', 'Checkout is being processed. Please try again in a moment.');
+  }
+
+  let tax: OrderTax;
+  try {
+    tax = orderTax(env.SQUARE_CT_TAX_ID, opts.buyerAddress?.administrative_district_level_1);
+  } catch (err) {
+    console.warn('checkout.tax.failed', { attempt_id: idempotencyKey, message: err instanceof Error ? err.message : String(err) });
+    await env.DB.prepare(`UPDATE checkout_attempts SET status='failed', updated_at=unixepoch() WHERE idempotency_key = ?`).bind(idempotencyKey).run();
+    throw new CheckoutError('square_failure', PAYMENT_LINK_ERROR);
   }
 
   // Freeze the gift before Square makes the order, so a paid gift order always has its details.
@@ -274,7 +287,7 @@ export async function createPaymentLink(
         // Only the flag: the recipient's name and email stay in D1 (checkout_attempt_gifts).
         ...(opts.gift ? { fothy_gift: '1' } : {}),
       },
-      ...(opts.autoApplyTaxes ? { pricing_options: { auto_apply_taxes: true } } : {}),
+      ...tax,
     },
     checkout_options: {
       redirect_url: redirectUrl,

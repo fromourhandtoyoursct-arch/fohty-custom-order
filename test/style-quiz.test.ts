@@ -23,7 +23,7 @@ const RESEND = 'https://api.resend.com/emails';
 const LINK = '/v2/online-checkout/payment-links';
 
 /** Square payment link bodies and email sends of the last call(). */
-let links: { order: { reference_id: string; line_items: Record<string, unknown>[]; metadata: Record<string, string>; pricing_options?: object }; checkout_options: { redirect_url: string } }[] = [];
+let links: { order: { reference_id: string; line_items: Record<string, unknown>[]; metadata: Record<string, string>; pricing_options?: object; taxes?: object[] }; checkout_options: { redirect_url: string } }[] = [];
 let mails: unknown[] = [];
 /** When set, Square refuses the payment link with this status and error code. */
 let squareFails: { status: number; code: string } | null = null;
@@ -79,7 +79,7 @@ async function call(path: string, init: RequestInit = {}, savedSizes?: object) {
   const env = {
     DB: db, CACHE: kv, SESSIONS: kv, SITE_ORIGIN: 'https://example.test',
     EMAIL_FROM: 'noreply@example.test', EMAIL_FROM_NAME: 'Test', RESEND_API_KEY: 'k',
-    SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't', SQUARE_LOCATION_ID: 'L1',
+    SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't', SQUARE_LOCATION_ID: 'L1', SQUARE_CT_TAX_ID: 'TAX-CT',
   };
   const pending: Promise<unknown>[] = [];
   const res = await quiz.request(path, init, env, { waitUntil: (p: Promise<unknown>) => pending.push(p), passThroughOnException() {} });
@@ -121,7 +121,9 @@ test('submit: Luxe 6 months with Rush pays $270 + $14.99 on Square; answers and 
   const items = links[0].order.line_items;
   assert.deepEqual(items.map((l) => [l.name, (l.base_price_money as { amount: number }).amount]),
     [["Nail Tech's Pick: Luxe Plan, 6 months", 27000], ['Rush Shipping', 1499]]);
-  assert.deepEqual(links[0].order.pricing_options, { auto_apply_taxes: true }, 'Square adds the tax');
+  // #50: the quiz's state "ct" is Connecticut, so the plan carries the CT tax with Square's own rules off.
+  assert.deepEqual(links[0].order.taxes, [{ catalog_object_id: 'TAX-CT', scope: 'ORDER' }]);
+  assert.deepEqual(links[0].order.pricing_options, { auto_apply_taxes: false });
   const ref = links[0].order.reference_id;
   assert.equal(rowsAtLink.length, 1, 'the answers are saved before Square is called');
   const row = res.sql.prepare(`SELECT * FROM style_quiz_orders`).get() as Record<string, string | number>;
@@ -133,6 +135,14 @@ test('submit: Luxe 6 months with Rush pays $270 + $14.99 on Square; answers and 
   const attempt = res.sql.prepare(`SELECT cart_id, square_order_id FROM checkout_attempts WHERE idempotency_key = ?`).get(ref) as Record<string, string>;
   assert.deepEqual({ ...attempt }, { cart_id: `quiz:${row.id}`, square_order_id: 'SQORD1' }, 'the payment webhook finds the quiz order by its claim');
   assert.equal(mails.length, 0, 'emails wait for the payment webhook');
+});
+
+// Catches (#50): a plan shipped to New York charged the CT tax, or by Square's own tax rules.
+test('submit: a New York plan carries no tax, Square\'s tax rules off', async () => {
+  await call('/submit', post({ state: 'New York', city: 'Albany', zip: '12207' }));
+  assert.equal(links.length, 1);
+  assert.equal(links[0].order.taxes, undefined);
+  assert.deepEqual(links[0].order.pricing_options, { auto_apply_taxes: false });
 });
 
 // Catches: a Square failure sending the customer off the quiz (answers lost) or

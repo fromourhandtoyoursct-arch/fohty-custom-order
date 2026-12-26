@@ -68,7 +68,7 @@ function shop() {
   });
   const env = {
     DB: db, CACHE: cache, SESSIONS: cache, SITE_ORIGIN: ORIGIN, EMAIL_FROM: 'noreply@example.test', EMAIL_FROM_NAME: 'Test', RESEND_API_KEY: 'k',
-    SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't', SQUARE_LOCATION_ID: 'L1',
+    SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't', SQUARE_LOCATION_ID: 'L1', SQUARE_CT_TAX_ID: 'TAX-CT',
   };
   /** A request as a browser sends it: the CSRF cookie and header, the bag, and the session when signed in. */
   const visit = async (path: string, opts: { session?: string; form?: Record<string, string>; accept?: string } = {}) => {

@@ -13,13 +13,19 @@ const { saveCartGift, loadAttemptGift } = await import('../src/lib/cart-gift.ts'
 
 const realFetch = globalThis.fetch;
 const realLog = console.log;
+const realWarn = console.warn;
 after(() => {
   globalThis.fetch = realFetch;
   console.log = realLog;
+  console.warn = realWarn;
 });
 
-// Catches: the split dropping the cart's catalog lines or shipping line, sending the
-// quiz's tax option or the wrong cart id to Square, or not recording the link.
+/** A Connecticut ship-to address, as POST /checkout passes it: the tax helper reads its state. */
+const CT_ADDRESS = { first_name: 'Ana', last_name: 'B', address_line_1: '12 Elm St', locality: 'Hartford', administrative_district_level_1: 'CT', postal_code: '06103' };
+
+// Catches: the split dropping the cart's catalog lines or shipping line, the wrong cart id sent
+// to Square, or not recording the link; and (#50) a CT bag without the CT tax at order scope or
+// with Square's own tax rules on.
 test('createCheckoutLink: catalog lines plus shipping, cart metadata, link recorded under the cart', async () => {
   const bodies: Record<string, any>[] = [];
   console.log = () => {};
@@ -28,12 +34,12 @@ test('createCheckoutLink: catalog lines plus shipping, cart metadata, link recor
     return Response.json({ payment_link: { id: 'PL9', url: 'https://square.link/u/PL9', order_id: 'ORD9', created_at: 'now' } });
   }) as typeof fetch;
   const { sql, db } = memoryDb();
-  const env = { DB: db, SITE_ORIGIN: 'https://example.test', SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't', SQUARE_LOCATION_ID: 'L1' } as unknown as Env;
+  const env = { DB: db, SITE_ORIGIN: 'https://example.test', SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't', SQUARE_LOCATION_ID: 'L1', SQUARE_CT_TAX_ID: 'TAX-CT' } as unknown as Env;
   const cart: Cart = { id: 'cart1', items: [], version: 3, created_at: 0, updated_at: 0 };
   const line = { variation_id: 'VAR1', qty: 2, item_id: 'I1', item_name: 'Set', variation_name: 'M', unit_price_cents: 2500, currency: 'USD', image_url: null, line_subtotal_cents: 5000, available: true };
   const hydrated = { id: 'cart1', version: 3, lines: [line], subtotal_cents: 5000, currency: 'USD', any_unavailable: false } as HydratedCart;
 
-  const res = await createCheckoutLink(env, cart, hydrated, { shippingMethod: 'rush' });
+  const res = await createCheckoutLink(env, cart, hydrated, { shippingMethod: 'rush', buyerAddress: CT_ADDRESS });
 
   assert.equal(res.paymentLinkUrl, 'https://square.link/u/PL9');
   const order = bodies[0].order;
@@ -44,7 +50,8 @@ test('createCheckoutLink: catalog lines plus shipping, cart metadata, link recor
   assert.equal(order.metadata.fothy_cart_id, 'cart1');
   // #25: a bag with no gift details must not be flagged as a gift order.
   assert.equal(order.metadata.fothy_gift, undefined, 'no fothy_gift for a bag without gift details');
-  assert.equal(order.pricing_options, undefined, 'the cart takes its tax from the catalog items');
+  assert.deepEqual(order.taxes, [{ catalog_object_id: 'TAX-CT', scope: 'ORDER' }]);
+  assert.deepEqual(order.pricing_options, { auto_apply_taxes: false });
   const row = sql.prepare(`SELECT cart_id, cart_version, status, square_order_id FROM checkout_attempts`).get();
   assert.deepEqual({ ...row }, { cart_id: 'cart1', cart_version: 3, status: 'created', square_order_id: 'ORD9' });
 });
@@ -59,7 +66,7 @@ test('createCheckoutLink: a guest with an address still gets Square\'s address f
     return Response.json({ payment_link: { id: 'PL8', url: 'https://square.link/u/PL8', order_id: 'ORD8', created_at: 'now' } });
   }) as typeof fetch;
   const { db } = memoryDb();
-  const env = { DB: db, SITE_ORIGIN: 'https://example.test', SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't', SQUARE_LOCATION_ID: 'L1' } as unknown as Env;
+  const env = { DB: db, SITE_ORIGIN: 'https://example.test', SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't', SQUARE_LOCATION_ID: 'L1', SQUARE_CT_TAX_ID: 'TAX-CT' } as unknown as Env;
   const cart: Cart = { id: 'cartA', items: [], version: 1, created_at: 0, updated_at: 0 };
   const line = { variation_id: 'VAR1', qty: 1, item_id: 'I1', item_name: 'Set', variation_name: 'M', unit_price_cents: 2500, currency: 'USD', image_url: null, line_subtotal_cents: 2500, available: true };
   const hydrated = { id: 'cartA', version: 1, lines: [line], subtotal_cents: 2500, currency: 'USD', any_unavailable: false } as HydratedCart;
@@ -90,12 +97,12 @@ test('createCheckoutLink: a Square error the shop does not map shows a message w
   console.log = () => {};
   globalThis.fetch = (async () => Response.json({ errors: [{ category: 'INVALID_REQUEST_ERROR', code: 'BAD_REQUEST' }] }, { status: 400 })) as typeof fetch;
   const { db } = memoryDb();
-  const env = { DB: db, SITE_ORIGIN: 'https://example.test', SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't', SQUARE_LOCATION_ID: 'L1' } as unknown as Env;
+  const env = { DB: db, SITE_ORIGIN: 'https://example.test', SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't', SQUARE_LOCATION_ID: 'L1', SQUARE_CT_TAX_ID: 'TAX-CT' } as unknown as Env;
   const cart: Cart = { id: 'cart2', items: [], version: 1, created_at: 0, updated_at: 0 };
   const line = { variation_id: 'VAR1', qty: 1, item_id: 'I1', item_name: 'Set', variation_name: 'M', unit_price_cents: 2500, currency: 'USD', image_url: null, line_subtotal_cents: 2500, available: true };
   const hydrated = { id: 'cart2', version: 1, lines: [line], subtotal_cents: 2500, currency: 'USD', any_unavailable: false } as HydratedCart;
 
-  await assert.rejects(createCheckoutLink(env, cart, hydrated, { shippingMethod: 'standard' }), (err: Error) => {
+  await assert.rejects(createCheckoutLink(env, cart, hydrated, { shippingMethod: 'standard', buyerAddress: CT_ADDRESS }), (err: Error) => {
     assert.match(err.message, /^Something went wrong creating your payment link\. Please try again\. If it keeps happening/);
     assert.ok(!err.message.includes('—'), err.message);
     return true;
@@ -115,14 +122,14 @@ test('createCheckoutLink: a gift bag sets fothy_gift only, freezes its details o
     return Response.json({ payment_link: { id: `PLG${n}`, url: `https://square.link/u/PLG${n}`, order_id: `ORDG${n}`, created_at: 'now' } });
   }) as typeof fetch;
   const { db } = memoryDb();
-  const env = { DB: db, SITE_ORIGIN: 'https://example.test', SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't', SQUARE_LOCATION_ID: 'L1' } as unknown as Env;
+  const env = { DB: db, SITE_ORIGIN: 'https://example.test', SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't', SQUARE_LOCATION_ID: 'L1', SQUARE_CT_TAX_ID: 'TAX-CT' } as unknown as Env;
   const cart: Cart = { id: 'cartG', items: [], version: 2, created_at: 0, updated_at: 0 };
   const line = { variation_id: 'VAR1', qty: 1, item_id: 'I1', item_name: 'Set', variation_name: 'M', unit_price_cents: 2500, currency: 'USD', image_url: null, line_subtotal_cents: 2500, available: true };
   const hydrated = { id: 'cartG', version: 2, lines: [line], subtotal_cents: 2500, currency: 'USD', any_unavailable: false } as HydratedCart;
   const gift = { sender_name: 'Sam Lee', recipient_name: 'Dana Fox', recipient_email: 'dana@example.test', deliver_on: '2027-01-05', gift_message: 'Happy birthday, Dana!' };
   await saveCartGift(db, 'cartG', gift);
 
-  const first = await createCheckoutLink(env, cart, hydrated, { shippingMethod: 'standard' });
+  const first = await createCheckoutLink(env, cart, hydrated, { shippingMethod: 'standard', buyerAddress: CT_ADDRESS });
 
   const metadata = bodies[0].order.metadata;
   assert.equal(metadata.fothy_gift, '1');
@@ -136,9 +143,58 @@ test('createCheckoutLink: a gift bag sets fothy_gift only, freezes its details o
   await saveCartGift(db, 'cartG', edited);
   assert.deepEqual({ ...(await loadAttemptGift(db, first.idempotencyKey)) }, gift, 'the bag edit leaves the frozen copy');
 
-  const second = await createCheckoutLink(env, cart, hydrated, { shippingMethod: 'standard' });
+  const second = await createCheckoutLink(env, cart, hydrated, { shippingMethod: 'standard', buyerAddress: CT_ADDRESS });
   assert.equal(second.reused, false, 'a gift edit makes a new payment link');
   assert.notEqual(second.idempotencyKey, first.idempotencyKey);
   assert.deepEqual({ ...(await loadAttemptGift(db, second.idempotencyKey)) }, edited);
   assert.deepEqual({ ...(await loadAttemptGift(db, first.idempotencyKey)) }, gift);
+});
+
+/** One bag line, its link bodies, the attempt rows and the warn lines, for the tax cases (#50). */
+async function taxCase(taxId: string, buyerAddress?: typeof CT_ADDRESS) {
+  const bodies: Record<string, any>[] = [];
+  const warned: unknown[][] = [];
+  console.log = () => {};
+  console.warn = (...args: unknown[]) => { warned.push(args); };
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)));
+    return Response.json({ payment_link: { id: 'PLT', url: 'https://square.link/u/PLT', order_id: 'ORDT', created_at: 'now' } });
+  }) as typeof fetch;
+  const { sql, db } = memoryDb();
+  const env = { DB: db, SITE_ORIGIN: 'https://example.test', SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't', SQUARE_LOCATION_ID: 'L1', SQUARE_CT_TAX_ID: taxId } as unknown as Env;
+  const cart: Cart = { id: 'cartT', items: [], version: 1, created_at: 0, updated_at: 0 };
+  const line = { variation_id: 'VAR1', qty: 1, item_id: 'I1', item_name: 'Set', variation_name: 'M', unit_price_cents: 2500, currency: 'USD', image_url: null, line_subtotal_cents: 2500, available: true };
+  const hydrated = { id: 'cartT', version: 1, lines: [line], subtotal_cents: 2500, currency: 'USD', any_unavailable: false } as HydratedCart;
+  const result = createCheckoutLink(env, cart, hydrated, { shippingMethod: 'standard', buyerAddress });
+  return { result, bodies, warned, statuses: () => sql.prepare(`SELECT status FROM checkout_attempts`).all().map((r) => r.status) };
+}
+
+/** The existing payment error, a checkout.tax.failed log line, no Square call and the attempt failed. */
+async function assertTaxRefused(c: Awaited<ReturnType<typeof taxCase>>, reason: RegExp) {
+  await assert.rejects(c.result, (err: Error & { code?: string }) => {
+    assert.equal(err.code, 'square_failure');
+    assert.match(err.message, /^Something went wrong creating your payment link\. Please try again\./);
+    return true;
+  });
+  assert.equal(c.bodies.length, 0, 'Square is not called');
+  assert.deepEqual(c.statuses(), ['failed']);
+  assert.ok(c.warned.some(([tag, data]) => tag === 'checkout.tax.failed' && reason.test(JSON.stringify(data))), JSON.stringify(c.warned));
+}
+
+// Catches (#50): a New York bag charged the CT tax, or taxed by Square's own location rules.
+test('createCheckoutLink: a New York bag carries no tax, Square\'s tax rules off', async () => {
+  const c = await taxCase('TAX-CT', { ...CT_ADDRESS, locality: 'Albany', administrative_district_level_1: 'NY', postal_code: '12207' });
+  await c.result;
+  assert.equal(c.bodies[0].order.taxes, undefined);
+  assert.deepEqual(c.bodies[0].order.pricing_options, { auto_apply_taxes: false });
+});
+
+// Catches (#50): an empty SQUARE_CT_TAX_ID making a CT link with no tax, silently.
+test('createCheckoutLink: SQUARE_CT_TAX_ID empty fails with the payment error and a log line', async () => {
+  await assertTaxRefused(await taxCase('', CT_ADDRESS), /SQUARE_CT_TAX_ID is empty/);
+});
+
+// Catches (#50): a bag with no ship-to state getting a link with a guessed tax, silently.
+test('createCheckoutLink: no ship-to state fails with the payment error and a log line', async () => {
+  await assertTaxRefused(await taxCase('TAX-CT', { ...CT_ADDRESS, administrative_district_level_1: '' }), /no ship-to state/);
 });

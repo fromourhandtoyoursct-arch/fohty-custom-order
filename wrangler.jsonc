@@ -29,6 +29,8 @@
     "SQUARE_API_BASE": "https://connect.squareup.com",
     "SQUARE_VERSION": "2026-04-16",
     "SQUARE_LOCATION_ID": "L412VQTRM7RXB",
+    // Square's "FOHTY" tax, put on Connecticut orders (src/lib/tax.ts); its rate lives in Square only.
+    "SQUARE_CT_TAX_ID": "BD7KG5WGPT4ZINXXAIF52YGV",
     "SITE_ORIGIN": "https://fromourhandtoyours.com",
     "WEBHOOK_NOTIFICATION_URL": "https://fromourhandtoyours.com/api/webhooks/square",
     "EMAIL_FROM": "noreply@fromourhandtoyours.com",

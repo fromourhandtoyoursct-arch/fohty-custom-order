@@ -205,7 +205,7 @@ async function postGuest(state: string, fields: Record<string, string> = {}, app
       mode: 'guest', email: 'ana@gmail.com', first_name: 'Ana', last_name: 'B', address: '12 Elm St', city: 'Hartford', state, zip: '06103', shipping_method: 'standard',
       ...fields,
     });
-    const env = { ...ENV, DB: db, SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't', SQUARE_LOCATION_ID: 'L1' };
+    const env = { ...ENV, DB: db, SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't', SQUARE_LOCATION_ID: 'L1', SQUARE_CT_TAX_ID: 'TAX-CT' };
     const res = await app.request('/', {
       method: 'POST', body, headers: { Cookie: `__Host-cart=${CART_ID}`, 'content-type': 'application/x-www-form-urlencoded' },
     }, env, CTX);
@@ -264,6 +264,9 @@ test('POST /checkout signed in: address with state, Rush and the account email r
   const ship = body.order.line_items.at(-1);
   assert.deepEqual([ship.name, ship.base_price_money.amount], ['Rush Shipping', SHIPPING_RUSH_CENTS]);
   assert.equal(body.order.metadata.fothy_shipping_method, 'rush');
+  // #50: the signed-in buyer's typed state reaches the tax helper, so a CT order carries the CT tax.
+  assert.deepEqual(body.order.taxes, [{ catalog_object_id: 'TAX-CT', scope: 'ORDER' }]);
+  assert.deepEqual(body.order.pricing_options, { auto_apply_taxes: false });
   const attempt = sql.prepare(`SELECT user_id FROM checkout_attempts`).all();
   assert.deepEqual(attempt.map((r) => r.user_id), [userId]);
 });

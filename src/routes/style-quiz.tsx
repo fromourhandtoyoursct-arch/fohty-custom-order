@@ -415,7 +415,6 @@ styleQuiz.post('/submit', requireAuthFrom('/style-quiz'), async (c) => {
         base_price_money: { amount: planCents, currency: 'USD' },
       }],
       currency: 'USD',
-      autoApplyTaxes: true,
       shippingMethod,
       userId,
       buyerEmail: email,

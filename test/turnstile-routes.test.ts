@@ -357,6 +357,15 @@ test('gift purchase: the Square link does not ask for a shipping address', async
   assert.equal(squareLinks[0].checkout_options.ask_for_shipping_address, false);
 });
 
+// Catches (#50 D3): the ship-to state tax of sets spreading to gift purchases (a gift card
+// carries no tax): no CT tax on the order and Square's own tax rules not turned on.
+test('gift purchase: the Square link carries no tax', async () => {
+  await call(subs, '/gift', post(GIFT), {});
+  assert.equal(squareLinks.length, 1);
+  assert.equal(squareLinks[0].order.taxes, undefined);
+  assert.notEqual(squareLinks[0].order.pricing_options?.auto_apply_taxes, true);
+});
+
 // Catches (#21 D4): the Square order dropping gift_sender_email from its metadata, or the
 // payment page not prefilled with the buyer's email (left undefined as before).
 test('gift purchase: Square payment link carries the buyer email in metadata and prefill', async () => {

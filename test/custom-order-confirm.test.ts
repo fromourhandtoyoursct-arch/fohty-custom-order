@@ -84,7 +84,7 @@ beforeEach(() => {
   sql = m.sql;
   env = {
     DB: m.db, CACHE: { get: async () => null }, SITE_ORIGIN: ORIGIN, EMAIL_FROM_NAME: 'Test',
-    RESEND_API_KEY: 'k', EMAIL_FROM: 'noreply@example.test', SQUARE_LOCATION_ID: 'L1',
+    RESEND_API_KEY: 'k', EMAIL_FROM: 'noreply@example.test', SQUARE_LOCATION_ID: 'L1', SQUARE_CT_TAX_ID: 'TAX-CT',
     SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't',
     SQUARE_WEBHOOK_SIGNATURE_KEY: SIG_KEY, WEBHOOK_NOTIFICATION_URL: HOOK_URL,
   };
@@ -118,8 +118,9 @@ function savedOrder() {
   return sql.prepare(`SELECT status, price_cents, ship_by, confirmed_at, payment_link_id, square_order_id FROM custom_orders WHERE id = 'FOTHY-CO-ABC'`).get();
 }
 
-// Catches: a Confirm that makes no Square link tagged for the custom thank-you, sets a tax of its own,
-// or emails anything but the approved wording with the price, ship-by date and link.
+// Catches: a Confirm that makes no Square link tagged for the custom thank-you, leaves Square's own
+// tax rules on or a Connecticut order without the CT tax (#50), or emails anything but the approved
+// wording with the price, ship-by date and link.
 test('the studio confirms an order: one tagged pay link and one confirmation email in the approved wording', async () => {
   const made = await confirm(await signIn(STUDIO_EMAIL));
   assert.equal(made.status, 200, made.body);
@@ -128,8 +129,8 @@ test('the studio confirms an order: one tagged pay link and one confirmation ema
   assert.equal(linkBodies.length, 1);
   const order = linkBodies[0].order;
   assert.deepEqual(order.metadata, { fothy_kind: 'custom_order', fothy_custom_order_id: 'FOTHY-CO-ABC' });
-  assert.deepEqual(order.pricing_options, { auto_apply_taxes: true });
-  assert.ok(!JSON.stringify(linkBodies[0]).includes('"taxes"'), 'no hardcoded tax in the link body');
+  assert.deepEqual(order.pricing_options, { auto_apply_taxes: false });
+  assert.deepEqual(order.taxes, [{ catalog_object_id: 'TAX-CT', scope: 'ORDER' }], 'the Confirm state Connecticut carries the CT tax');
 
   assert.equal(mails.length, 1);
   assert.deepEqual(mails[0].to, [BUYER]);
@@ -170,6 +171,32 @@ test('Confirm with no state, or one that is no state, is refused: no link, no em
   assert.equal(linkBodies.length, 0, 'no Square pay link');
   assert.equal(mails.length, 0, 'no email');
   assert.deepEqual({ row: savedOrder(), brief: briefJson() }, before);
+});
+
+// Catches (#50): a custom order shipped outside Connecticut charged the CT tax, or by Square's own tax rules.
+test('Confirm with state New York makes a pay link with no tax and Square\'s tax rules off', async () => {
+  const made = await confirm(await signIn(STUDIO_EMAIL), '65.00', '2099-01-15', 'NY');
+  assert.equal(made.status, 200, made.body);
+  assert.equal(linkBodies.length, 1);
+  assert.equal(linkBodies[0].order.taxes, undefined, 'no tax on a New York order');
+  assert.deepEqual(linkBodies[0].order.pricing_options, { auto_apply_taxes: false });
+});
+
+// Catches (#50): an empty SQUARE_CT_TAX_ID letting Confirm make a link with no tax on a CT order,
+// or failing silently with no log line.
+test('Confirm with SQUARE_CT_TAX_ID empty makes no link, sends nothing and logs the failure', async () => {
+  env.SQUARE_CT_TAX_ID = '';
+  const warned: unknown[][] = [];
+  console.warn = (...args: unknown[]) => { warned.push(args); };
+  const before = briefJson();
+  const r = await confirm(await signIn(STUDIO_EMAIL));
+  console.warn = () => {};
+  assert.equal(r.status, 502);
+  assert.ok(r.body.includes('Square could not make the pay link. Nothing was confirmed or sent; try again.'), r.body);
+  assert.equal(linkBodies.length, 0, 'Square is not called');
+  assert.equal(mails.length, 0, 'no email');
+  assert.equal(briefJson(), before);
+  assert.ok(warned.some(([tag, data]) => tag === 'custom_order.confirm.square_failed' && /SQUARE_CT_TAX_ID/.test(JSON.stringify(data))), JSON.stringify(warned));
 });
 
 // Catches (#50): a Square failure leaving the state the studio typed in the brief of an order not confirmed.

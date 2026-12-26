@@ -253,8 +253,11 @@ Background: #3d6b4f
 - Blanket: "If you have any concerns about your order, please contact us right away and we will be happy to work something out."
 
 ### Tax
-- Calculated at checkout by Square based on shipping address
-- Do NOT hardcode tax rates
+- Decided by the ship-to state we take (bag checkout address, style quiz address, custom order brief/Confirm state): Connecticut orders carry Square's "FOHTY" tax (`SQUARE_CT_TAX_ID` in wrangler.jsonc) on the whole order, shipping included; every other state pays no tax. Square's own tax rules are off (`auto_apply_taxes: false`). One helper: `orderTax` in src/lib/tax.ts
+- With `SQUARE_CT_TAX_ID` empty or no known state, no payment link is made: the buyer gets the usual payment error and a log line is written
+- Gift purchases carry no tax
+- Pages still say "Tax: Calculated at checkout"
+- Do NOT hardcode tax rates: the rate lives in Square only
 
 ---
 
