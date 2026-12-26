@@ -230,6 +230,14 @@
       if (errEl) { errEl.textContent = msg; errEl.hidden = false; }
       if (btn) btn.disabled = false;
     }
+    // The State box takes a code or a full name, by the server's own lookup (#us-states, from
+    // src/lib/us-states.ts, same key rule as stateKey there); the code goes in the box before sending.
+    var stateEl = document.querySelector('[data-sq-state]');
+    var lookupEl = document.getElementById('us-states');
+    var lookup = lookupEl ? JSON.parse(lookupEl.textContent) : {};
+    var key = String(stateEl.value || '').trim().replace(/\s+/g, ' ').toUpperCase();
+    if (!Object.prototype.hasOwnProperty.call(lookup, key)) { showError(stateEl.dataset.sqStateError); return; }
+    stateEl.value = lookup[key];
     if (errEl) errEl.hidden = true;
     if (btn) btn.disabled = true;
     return fetch('/style-quiz/submit', { method: 'POST', body: new FormData(form), headers: { accept: 'application/json' }, credentials: 'same-origin' })

@@ -9,6 +9,8 @@ import { CheckoutError, createPaymentLink, shippingCentsFor } from '../lib/check
 import { LUXE_WHEN, QUIZ_CART_PREFIX, TIER_DATA, tierFor, type QuizAnswers } from '../lib/style-quiz-orders';
 import { accountSizes, readSizesForm, saveAccountSizes, sizePills } from '../lib/nail-sizes';
 import { sizeBox } from '../views/nail-sizes';
+import { STATE_ERROR, stateCode } from '../lib/us-states';
+import { stateLookupTag } from '../views/us-states';
 // catalog fetch removed — the redundant "inventory" pane was dropped from this page.
 import type { Env, HonoVars } from '../types';
 
@@ -32,6 +34,7 @@ function errorMessage(code: string): string {
   switch (code) {
     case 'invalid_email': return 'Please enter a valid email address.';
     case 'invalid_plan': return 'Please choose a 3 or 6 month plan.';
+    case 'invalid_state': return STATE_ERROR;
     case 'payment': return 'We could not open the payment page. Nothing has been charged. Please try again, or email us at ' + STUDIO_EMAIL + '.';
     case 'rate_limited': return 'Too many orders from this connection. Please try again in an hour or email us at ' + STUDIO_EMAIL + '.';
     default: return 'Something went wrong. Please try again.';
@@ -259,7 +262,7 @@ styleQuiz.get('/', requireAuth, async (c) => {
                     <div class="sq-co-row"><div class="sq-fld"><label>Apt, Suite, Unit</label><input name="apt" maxlength="60"></div></div>
                     <div class="sq-co-row sq-co-3">
                       <div class="sq-fld"><label>City <span class="sq-req">*</span></label><input name="city" required maxlength="80"></div>
-                      <div class="sq-fld"><label>State <span class="sq-req">*</span></label><input name="state" required maxlength="2"></div>
+                      <div class="sq-fld"><label>State <span class="sq-req">*</span></label><input name="state" required maxlength="40" data-sq-state data-sq-state-error="${STATE_ERROR}"></div>
                       <div class="sq-fld"><label>ZIP <span class="sq-req">*</span></label><input name="zip" required maxlength="12"></div>
                     </div>
                   </div>
@@ -282,6 +285,7 @@ styleQuiz.get('/', requireAuth, async (c) => {
 
         <script type="application/json" id="sq-tier-data">${raw(JSON.stringify(TIER_DATA))}</script>
         <script type="application/json" id="sq-tier-rule">${raw(JSON.stringify(LUXE_WHEN))}</script>
+        ${stateLookupTag()}
         <script src="/js/style-quiz.js" defer></script>
         <script src="/js/nail-sizes.js" defer></script>`,
     })
@@ -357,7 +361,7 @@ styleQuiz.post('/submit', requireAuthFrom('/style-quiz'), async (c) => {
   const street = get('street');
   const apt = get('apt');
   const city = get('city');
-  const state = get('state').toUpperCase();
+  const state = stateCode(get('state'));
   const zip = get('zip');
 
   const userId = c.get('user_id')!; // set: requireAuth guards this route
@@ -368,6 +372,10 @@ styleQuiz.post('/submit', requireAuthFrom('/style-quiz'), async (c) => {
   // The term sets the charge, so only the two plans on the page are accepted.
   if (commitment !== '3' && commitment !== '6') {
     return fail('invalid_plan', 400);
+  }
+  // A code or full name only: Square never gets a wrong or cut state.
+  if (!state) {
+    return fail('invalid_state', 400);
   }
 
   const shippingMethod = shipping === 'rush' ? 'rush' : 'standard';

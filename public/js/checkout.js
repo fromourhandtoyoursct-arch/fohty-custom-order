@@ -80,6 +80,18 @@
     var msg = msgId ? document.getElementById(msgId) : null;
     if (msg) msg.hidden = !bad;
   }
+  // The State box takes a code or a full name, by the server's own lookup (#us-states, from
+  // src/lib/us-states.ts, same key rule as stateKey there); the code goes in the box on Continue.
+  var stateLookup = null;
+  function stateCode(typed) {
+    if (!stateLookup) {
+      var data = document.getElementById('us-states');
+      stateLookup = data ? JSON.parse(data.textContent) : {};
+    }
+    var key = String(typed || '').trim().replace(/\s+/g, ' ').toUpperCase();
+    return Object.prototype.hasOwnProperty.call(stateLookup, key) ? stateLookup[key] : '';
+  }
+
   document.querySelectorAll('[data-step-pane] input[required]').forEach(function (el) {
     el.addEventListener('input', function () {
       if (el.classList.contains('co-err')) markField(el, false);
@@ -93,6 +105,13 @@
       var pane = btn.closest('[data-step-pane]');
       var bad = [];
       pane.querySelectorAll('input[required]').forEach(function (el) {
+        if (el.name === 'state') {
+          var code = stateCode(el.value);
+          if (code) el.value = code;
+          markField(el, !code);
+          if (!code) bad.push(el);
+          return;
+        }
         var invalid = !String(el.value || '').trim() || !el.checkValidity();
         markField(el, invalid);
         if (invalid) bad.push(el);

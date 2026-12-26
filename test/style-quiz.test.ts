@@ -208,7 +208,10 @@ function runQuiz(page: string, answers: [string, string][], globals: Record<stri
     assert.ok(m, `no #${id} in the page`);
     return { textContent: m[1] };
   };
-  const one: Record<string, Stub> = {};
+  // The State box as the page renders it (its message from data-sq-state-error), typed "ct" as post() sends.
+  const stateBox = stub({ sqStateError: page.match(/data-sq-state-error="([^"]*)"/)?.[1] ?? '' });
+  stateBox.value = 'ct';
+  const one: Record<string, Stub> = { '[data-sq-state]': stateBox };
   const next = stub({ sqGo: 'next' });
   const back = stub({ sqGo: 'back' });
   const picks = answers.map(([sqQ, sqVal]) => stub({ sqQ, sqVal }));
@@ -288,6 +291,50 @@ test('script: Place Order shows a refused link inline and keeps the page; a link
   await form.listeners.submit({ preventDefault() {} });
   assert.equal(window.location.href, 'https://square.link/u/PL1');
   assert.equal(el('[data-sq-error]').hidden, true);
+});
+
+// Catches (#45 D2): the quiz box's maxlength 2 cutting "Connecticut" to "Co" (Colorado), a typed
+// name sent to the server as typed, or a refused state posted instead of shown inline.
+test('script: Place Order puts CT in the State box for "Connecticut" and refuses "Conn" inline without posting', async () => {
+  const page = await (await call('/')).text();
+  assert.match(page.match(/<input name="state"[^>]*>/)?.[0] ?? '', /\bmaxlength="40"/);
+  const sent: string[] = [];
+  const window = { scrollTo() {}, location: { href: '' } };
+  const el = runQuiz(page, [...BASE, ['type', 'solid'], ['tone', 'neutral']], {
+    window,
+    FormData: class { constructor(_form: unknown) {} },
+    fetch: async (url: string) => { sent.push(url); return { json: async () => ({ url: 'https://square.link/u/PL1' }) }; },
+  });
+  el('[data-sq-state]').value = 'Conn';
+  await el('[data-sq-form]').listeners.submit({ preventDefault() {} });
+  assert.equal(el('[data-sq-error]').textContent, 'Please enter your state, like CT or Connecticut.');
+  assert.equal(el('[data-sq-error]').hidden, false);
+  assert.deepEqual(sent, [], '"Conn" was posted');
+  el('[data-sq-state]').value = ' Connecticut';
+  await el('[data-sq-form]').listeners.submit({ preventDefault() {} });
+  assert.equal(el('[data-sq-state]').value, 'CT');
+  assert.deepEqual(sent, ['/style-quiz/submit']);
+});
+
+// Catches (#45 D2): the server sending a typed "Conn" or "XX" to Square, or saving the order first.
+test('submit: "Conn" and "XX" get the state error, no row and no Square link', async () => {
+  for (const state of ['Conn', 'XX']) {
+    const res = await call('/submit', post({ type: 'solid', tone: 'neutral', state }, { accept: 'application/json' }));
+    assert.equal(res.status, 400, state);
+    assert.deepEqual(await res.json(), { error: 'Please enter your state, like CT or Connecticut.' }, state);
+    assert.equal(links.length, 0, `${state} reached Square`);
+    assert.equal(res.sql.prepare(`SELECT * FROM style_quiz_orders`).all().length, 0, state);
+  }
+  const page = await (await call('/?error=invalid_state')).text();
+  assert.match(page, /class="alert alert-error"[^>]*>Please enter your state, like CT or Connecticut\./);
+});
+
+// Catches (#45 D2): a full name with a trailing space refused, or sent to Square cut to "CO".
+test('submit: "connecticut " reaches Square and the saved answers as CT', async () => {
+  const res = await call('/submit', post({ type: 'solid', tone: 'neutral', state: 'connecticut ' }));
+  assert.equal(links[0].pre_populated_data.buyer_address.administrative_district_level_1, 'CT');
+  const row = res.sql.prepare(`SELECT answers_json FROM style_quiz_orders`).get() as { answers_json: string };
+  assert.equal(JSON.parse(row.answers_json).state, 'CT');
 });
 
 // Catches (#32): requireAuth's 401 {error:'auth_required'} shown as the raw code, with no

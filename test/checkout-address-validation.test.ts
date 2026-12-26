@@ -102,13 +102,23 @@ function el(props: Record<string, unknown> = {}) {
   };
 }
 
-test('Continue on an empty address step marks each empty field red with its message, stays put, no scroll', () => {
+/** The guest page's #us-states data tag, as the page script reads it with getElementById. */
+function stateLookup(html: string) {
+  const m = html.match(/<script type="application\/json" id="us-states">([^<]*)<\/script>/);
+  assert.ok(m, 'no #us-states on the guest checkout page');
+  return { textContent: m[1] };
+}
+
+// #45 D2 also: the State box is read by the page's own state lookup, not a 2-letter pattern, so
+// "Conn" is refused and "connecticut " goes on as CT (the old box cut "Connecticut" to "Co").
+test('Continue on an empty address step marks each empty field red with its message, stays put, no scroll', async () => {
+  const lookup = stateLookup(await page(checkoutApp, '/?mode=guest'));
   const names = ['first', 'last', 'addr', 'city', 'state', 'zip'];
-  const inputs = Object.fromEntries(names.map((n) => [n, el(n === 'state' ? { pattern: /^[A-Za-z]{2}$/ } : {})]));
+  const inputs = Object.fromEntries(names.map((n) => [n, el(n === 'state' ? { name: 'state' } : {})]));
   const msgs = Object.fromEntries(names.map((n) => [`co-${n}-err`, el()]));
   for (const n of names) inputs[n].attrs['aria-describedby'] = `co-${n}-err`;
   inputs.first.value = 'Ana';
-  inputs.state.value = 'C';
+  inputs.state.value = 'Conn';
   const pane2 = el({ dataset: { stepPane: '2' }, hidden: false, querySelectorAll: () => Object.values(inputs) });
   const pane3 = el({ dataset: { stepPane: '3' } });
   const next = el({ dataset: { stepNext: '3' }, closest: (s: string) => (s === 'form' ? {} : pane2) });
@@ -119,7 +129,7 @@ test('Continue on an empty address step marks each empty field red with its mess
       '[data-step-pane]': [pane2, pane3], '[data-step-next]': [next],
       '[data-step-pane] input[required]': Object.values(inputs),
     } as Record<string, unknown[]>)[s] ?? [],
-    getElementById: (id: string) => msgs[id] ?? null,
+    getElementById: (id: string) => (id === 'us-states' ? lookup : msgs[id] ?? null),
   };
   runInNewContext(readFileSync(new URL('../public/js/checkout.js', import.meta.url), 'utf8'), {
     document, window: { scrollTo() { scrolled++; } },
@@ -141,10 +151,77 @@ test('Continue on an empty address step marks each empty field red with its mess
   assert.equal(inputs.last.classList.contains('co-err'), false);
   assert.equal(msgs['co-last-err'].hidden, true);
 
-  for (const n of names) inputs[n].value = n === 'state' ? 'CA' : 'x';
+  assert.equal(inputs.state.value, 'Conn', 'a refused state is left as typed');
+
+  for (const n of names) inputs[n].value = n === 'state' ? 'connecticut ' : 'x';
   next.listeners.click();
   assert.deepEqual(names.filter((n) => inputs[n].classList.contains('co-err')), []);
+  assert.equal(inputs.state.value, 'CT', 'the code goes in the State box');
   assert.equal(pane3.hidden, false, 'filled step moves on to shipping');
+});
+
+// Catches (#45 D2): the State box's maxlength 2 cutting "Connecticut" to "Co" (Colorado) before
+// any script runs, its 2-letter pattern refusing a full name, or the old "2-letter state" message.
+test('guest page State box takes a full name and names the state message', async () => {
+  const html = await page(checkoutApp, '/?mode=guest');
+  const box = html.match(/<input id="co-state"[^>]*>/)?.[0] ?? '';
+  assert.match(box, /\bmaxlength="40"/, box);
+  assert.doesNotMatch(box, /minlength|pattern=/, box);
+  assert.ok(html.includes('<p class="co-inline-error" id="co-state-err" hidden>Please enter your state, like CT or Connecticut.</p>'));
+});
+
+/** Square's catalog object for the bag's one set (V1, $29.99). */
+const SET = {
+  object: {
+    id: 'V1', type: 'ITEM_VARIATION', present_at_all_locations: true,
+    item_variation_data: { item_id: 'I1', name: 'Medium', pricing_type: 'FIXED_PRICING', price_money: { amount: 2999, currency: 'USD' } },
+  },
+  related_objects: [{ id: 'I1', type: 'ITEM', item_data: { name: 'Ruby Set' } }],
+};
+
+/** POSTs the guest checkout form with `state`, with Square's payment link call stubbed; returns the response and Square's bodies. */
+async function postGuest(state: string) {
+  const bodies: Record<string, any>[] = [];
+  const realFetch = globalThis.fetch;
+  const realLog = console.log;
+  console.log = () => {};
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    // Checkout re-reads the bag's set from Square (hydrateCartForCheckout), as in test/account-required.test.ts.
+    if (new URL(url).pathname === '/v2/catalog/object/V1') return Response.json(SET);
+    bodies.push(JSON.parse(String(init.body)));
+    return Response.json({ payment_link: { id: 'PL1', url: 'https://square.link/u/PL1', order_id: 'ORD1', created_at: 'now' } });
+  }) as typeof fetch;
+  try {
+    const body = new URLSearchParams({
+      mode: 'guest', email: 'ana@gmail.com', first_name: 'Ana', last_name: 'B', address: '12 Elm St', city: 'Hartford', state, zip: '06103', shipping_method: 'standard',
+    });
+    const env = { ...ENV, DB: memoryDb().db, SQUARE_API_BASE: 'https://square.test', SQUARE_VERSION: 'v', SQUARE_ACCESS_TOKEN: 't', SQUARE_LOCATION_ID: 'L1' };
+    const res = await checkoutApp.request('/', {
+      method: 'POST', body, headers: { Cookie: `__Host-cart=${CART_ID}`, 'content-type': 'application/x-www-form-urlencoded' },
+    }, env, CTX);
+    return { res, bodies };
+  } finally {
+    globalThis.fetch = realFetch;
+    console.log = realLog;
+  }
+}
+
+// Catches (#45 D2): the server cutting "Connecticut" to "CO" or sending a typed "Conn" or "XX" to Square.
+test('POST /checkout: "Conn" and "XX" go back to the address step with the state error, no Square call', async () => {
+  for (const state of ['Conn', 'XX']) {
+    const { res, bodies } = await postGuest(state);
+    assert.equal(res.headers.get('location'), '/checkout?mode=guest&error=state_invalid&field=state', state);
+    assert.equal(bodies.length, 0, `${state} reached Square`);
+  }
+  const html = await page(checkoutApp, '/?mode=guest&error=state_invalid&field=state');
+  assert.match(html, /data-error-field="state" data-initial-step="2">\s*<strong>We couldn't continue\.<\/strong> Please enter your state, like CT or Connecticut\./);
+});
+
+// Catches (#45 D2): a full name with a trailing space refused, or sent cut to "CO".
+test('POST /checkout: "connecticut " reaches Square as CT', async () => {
+  const { res, bodies } = await postGuest('connecticut ');
+  assert.equal(res.headers.get('location'), 'https://square.link/u/PL1');
+  assert.equal(bodies[0].pre_populated_data.buyer_address.administrative_district_level_1, 'CT');
 });
 
 // Issue #15: the "We couldn't continue" banner from ?error=email_invalid stayed over the

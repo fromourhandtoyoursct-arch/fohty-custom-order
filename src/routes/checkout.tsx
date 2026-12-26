@@ -9,6 +9,8 @@ import { csrfToken } from '../lib/csrf';
 import { loadCartGift, type GiftDetails } from '../lib/cart-gift';
 import { longDate } from '../lib/buyer-emails';
 import { formatMoneyCents } from '../lib/money';
+import { STATE_ERROR, stateCode } from '../lib/us-states';
+import { stateLookupTag } from '../views/us-states';
 import type { Env, HonoVars } from '../types';
 
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
@@ -23,6 +25,8 @@ function errorMessageFor(code: string): string | null {
       return "That email address wasn't accepted. Please double-check it. Square needs a real, deliverable address (no @example.com).";
     case 'address_invalid':
       return "We couldn't validate your shipping address. Please check the street, city, state, and ZIP and try again.";
+    case 'state_invalid':
+      return STATE_ERROR;
     case 'invalid':
       return 'Some of the details you entered look invalid. Please review them and try again.';
     case 'square_failure':
@@ -137,7 +141,7 @@ checkout.get('/', async (c) => {
     const errorMsg = errorMessageFor(errorCode);
     const initialStep = errorCode === 'email_invalid'
       ? 1
-      : (errorCode === 'address_invalid' ? 2 : 1);
+      : (errorCode === 'address_invalid' || errorCode === 'state_invalid' ? 2 : 1);
     return c.html(
       Layout({
         c,
@@ -203,8 +207,8 @@ checkout.get('/', async (c) => {
                       <div class="fld-row fld-row-city">
                         <div class="fld"><label for="co-city">City</label><input id="co-city" name="city" required maxlength="80" aria-describedby="co-city-err">
                           <p class="co-inline-error" id="co-city-err" hidden>Please enter your city.</p></div>
-                        <div class="fld"><label for="co-state">State</label><input id="co-state" name="state" required maxlength="2" minlength="2" autocapitalize="characters" pattern="[A-Za-z]{2}" placeholder="CA" aria-describedby="co-state-err">
-                          <p class="co-inline-error" id="co-state-err" hidden>Please enter a 2-letter state, like CA.</p></div>
+                        <div class="fld"><label for="co-state">State</label><input id="co-state" name="state" required maxlength="40" autocapitalize="characters" placeholder="CA" aria-describedby="co-state-err">
+                          <p class="co-inline-error" id="co-state-err" hidden>${STATE_ERROR}</p></div>
                         <div class="fld"><label for="co-zip">ZIP</label><input id="co-zip" name="zip" required maxlength="12" aria-describedby="co-zip-err">
                           <p class="co-inline-error" id="co-zip-err" hidden>Please enter your ZIP code.</p></div>
                       </div>
@@ -257,6 +261,7 @@ checkout.get('/', async (c) => {
               </div>
             </div>
 
+            ${stateLookupTag()}
             <script src="/js/checkout.js" defer></script>
           </section>`,
       })
@@ -351,17 +356,23 @@ checkout.post('/', async (c) => {
     if (u?.email && EMAIL_RE.test(u.email)) buyerEmail = u.email.toLowerCase();
   }
   const shippingMethod = String((form as any).shipping_method ?? '').trim() === 'rush' ? 'rush' : 'standard';
+  // A code or full name; null for anything else, refused below so Square never gets a wrong state.
+  const state = stateCode(String((form as any).state ?? ''));
   const buyerAddress = {
     first_name: String((form as any).first_name ?? '').trim().slice(0, 80),
     last_name: String((form as any).last_name ?? '').trim().slice(0, 80),
     address_line_1: String((form as any).address ?? '').trim().slice(0, 200),
     locality: String((form as any).city ?? '').trim().slice(0, 80),
-    administrative_district_level_1: String((form as any).state ?? '').trim().toUpperCase().slice(0, 2),
+    administrative_district_level_1: state ?? '',
     postal_code: String((form as any).zip ?? '').trim().slice(0, 12),
   };
 
   if (buyerEmail) {
     c.executionCtx.waitUntil(captureCartEmail(c.env, cartId, buyerEmail, optIn).catch(() => undefined));
+  }
+  if (buyerAddress.address_line_1 && !state) {
+    const params = new URLSearchParams({ mode: String((form as any).mode ?? 'guest'), error: 'state_invalid', field: 'state' });
+    return c.redirect(`/checkout?${params.toString()}`, 303);
   }
 
   try {
