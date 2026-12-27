@@ -6,6 +6,9 @@ import {
   issueMagicLink,
   setMagicInitCookie,
   clearMagicInitCookie,
+  setLoginSentCookie,
+  readLoginSentCookie,
+  clearLoginSentCookie,
   resolveMagicLink,
   consumeMagicLink,
   createSession,
@@ -30,11 +33,27 @@ function safeReturnTo(value: unknown): string | null {
   return value;
 }
 
+/** The address and return_to POST /login saved, checked again as they are read; null when missing or bad. */
+function loginSent(c: Parameters<typeof readLoginSentCookie>[0]) {
+  const saved = readLoginSentCookie(c);
+  if (!saved || !EMAIL_RE.test(saved.email)) return null;
+  if (saved.returnTo !== '' && safeReturnTo(saved.returnTo) === null) return null;
+  return saved;
+}
+
 /** GET /login — email entry form */
 auth.get('/login', (c) => {
   const token = csrfToken(c);
   const returnTo = c.req.query('return_to') ?? '';
   const sent = c.req.query('sent') === '1';
+  // The page can show the typed address, read from the cookie, so no cache may keep it.
+  c.header('Cache-Control', 'no-store');
+  const saved = loginSent(c);
+  // "Use a different email" and "try again" reopen the form filled in from the cookie, keeping return_to.
+  const changeHref = saved
+    ? `/login?change=1${saved.returnTo ? `&return_to=${encodeURIComponent(saved.returnTo)}` : ''}`
+    : '/login';
+  const prefill = saved && c.req.query('change') === '1' ? saved.email : '';
   // Custom orders and quiz subscriptions need an account, so say what it gives them.
   const safeReturn = safeReturnTo(returnTo) ?? '';
   const forOrder = safeReturn.startsWith('/custom-order') || safeReturn.startsWith('/style-quiz');
@@ -54,15 +73,18 @@ auth.get('/login', (c) => {
             ${sent
               ? html`<div class="auth-confirm">
                   <p><strong>Check your email.</strong></p>
-                  <p>We've sent you a link to sign in. It will expire in 15 minutes.</p>
-                  <p class="hint hint-muted">Didn't receive it? Check your spam folder or <a href="/login">try again</a>.</p>
+                  ${saved
+                    ? html`<p>We sent a sign-in link to <strong class="auth-sent-email">${saved.email}</strong>. It will expire in 15 minutes.</p>
+                      <p>Wrong address? <a href="${changeHref}">Use a different email</a>.</p>`
+                    : html`<p>We've sent you a link to sign in. It will expire in 15 minutes.</p>`}
+                  <p class="hint hint-muted">Didn't receive it? Check your spam folder or <a href="${changeHref}">try again</a>.</p>
                 </div>`
               : html`<form method="post" action="/login" class="auth-form">
                   <input type="hidden" name="_csrf" value="${token}">
                   ${returnTo ? html`<input type="hidden" name="return_to" value="${returnTo}">` : ''}
                   <label class="form-field">
                     <span class="form-label">Email</span>
-                    <input type="email" name="email" required autocomplete="email" inputmode="email" placeholder="you@example.com">
+                    <input type="email" name="email" required autocomplete="email" inputmode="email" placeholder="you@example.com"${prefill ? html` value="${prefill}"` : ''}>
                   </label>
                   <button type="submit" class="btn btn-primary btn-large btn-block">Send sign-in link</button>
                 </form>`}
@@ -76,10 +98,13 @@ auth.get('/login', (c) => {
 auth.post('/login', async (c) => {
   const form = await c.req.parseBody();
   const email = String(form.email ?? '').trim().toLowerCase();
-  const returnTo = safeReturnTo(form.return_to) ?? '/account';
+  const typedReturn = safeReturnTo(form.return_to);
+  const returnTo = typedReturn ?? '/account';
   if (!EMAIL_RE.test(email)) {
     return c.redirect('/login?error=invalid_email', 303);
   }
+  // Set before the limit and suppression checks, so every address gets the same page.
+  setLoginSentCookie(c, { email, returnTo: typedReturn ?? '' });
   const ip = c.req.header('cf-connecting-ip') ?? '0.0.0.0';
 
   // Rate limits — quietly succeed on hit (don't leak limit state).
@@ -149,6 +174,7 @@ auth.get('/auth/magic/:token', async (c) => {
     return c.html(authErrorPage(c, 'This sign-in link has expired or already been used.'));
   }
   clearMagicInitCookie(c);
+  clearLoginSentCookie(c);
   await createSession(c.env, c, consumed.userId);
   const dest = safeReturnTo(consumed.redirectTo) ?? '/account';
   return c.redirect(dest, 303);
@@ -166,6 +192,7 @@ auth.post('/auth/magic/confirm', async (c) => {
     return c.html(authErrorPage(c, 'This sign-in link has expired or already been used.'));
   }
   clearMagicInitCookie(c);
+  clearLoginSentCookie(c);
   await createSession(c.env, c, consumed.userId);
   const dest = safeReturnTo(consumed.redirectTo) ?? '/account';
   return c.redirect(dest, 303);

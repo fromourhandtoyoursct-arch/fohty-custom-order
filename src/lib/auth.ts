@@ -16,6 +16,7 @@ import type { Env, HonoVars } from '../types';
 const MAGIC_LINK_TTL_SEC = 15 * 60;
 const SESSION_TTL_SEC = 30 * 24 * 60 * 60;
 const MAGIC_INIT_COOKIE = '__Host-mlinit';
+const LOGIN_SENT_COOKIE = '__Host-mlsent';
 const SESSION_COOKIE = '__Host-session';
 
 export interface MagicLinkContext {
@@ -57,6 +58,42 @@ export function setMagicInitCookie(c: Context<{ Bindings: Env; Variables: HonoVa
 
 export function clearMagicInitCookie(c: Context<{ Bindings: Env; Variables: HonoVars }>) {
   deleteCookie(c, MAGIC_INIT_COOKIE, { path: '/', secure: true });
+}
+
+/** What POST /login typed, so the "Check your email" page can show it without putting it in a URL. */
+export interface LoginSent {
+  email: string;
+  returnTo: string;
+}
+
+export function setLoginSentCookie(c: Context<{ Bindings: Env; Variables: HonoVars }>, value: LoginSent) {
+  setCookie(c, LOGIN_SENT_COOKIE, JSON.stringify(value), {
+    path: '/',
+    sameSite: 'Strict',
+    secure: true,
+    httpOnly: true,
+    maxAge: MAGIC_LINK_TTL_SEC,
+  });
+}
+
+/** The cookie's raw fields, or null when it is missing or not that shape. The caller still checks the values. */
+export function readLoginSentCookie(c: Context<{ Bindings: Env; Variables: HonoVars }>): LoginSent | null {
+  const raw = getCookie(c, LOGIN_SENT_COOKIE);
+  if (!raw) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null) return null;
+  const { email, returnTo } = parsed as Record<string, unknown>;
+  if (typeof email !== 'string' || typeof returnTo !== 'string') return null;
+  return { email, returnTo };
+}
+
+export function clearLoginSentCookie(c: Context<{ Bindings: Env; Variables: HonoVars }>) {
+  deleteCookie(c, LOGIN_SENT_COOKIE, { path: '/', secure: true });
 }
 
 export interface ResolvedMagicLink {

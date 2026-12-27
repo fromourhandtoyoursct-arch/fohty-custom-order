@@ -578,6 +578,7 @@ p { margin-bottom: 1em; }
 /* --- Auth / account --- */
 .auth-form { background: var(--white); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 24px; }
 .auth-confirm { background: var(--sage-faint); border-radius: var(--radius-lg); padding: 24px; }
+.auth-sent-email { overflow-wrap: anywhere; }
 .account-nav { display: flex; gap: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--border); margin-bottom: 24px; flex-wrap: wrap; align-items: center; }
 .account-nav-link { padding: 6px 0; color: var(--text); }
 .account-nav-link.active { color: var(--sage-deep); font-weight: 500; border-bottom: 2px solid var(--sage-deep); margin-bottom: -16px; padding-bottom: 14px; }
