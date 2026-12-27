@@ -2,7 +2,8 @@ import { Hono } from 'hono';
 import { html } from 'hono/html';
 import { Layout } from './views/layout';
 import { securityHeaders } from './lib/security-headers';
-import { csrf } from './lib/csrf';
+import { csrf, CsrfMismatch } from './lib/csrf';
+import { csrfRetryPage } from './views/csrf-retry';
 import { authLoader } from './middleware/auth';
 import { siteLock } from './middleware/site-lock';
 import { sweepAbandonedCarts, sweepUnpaidGifts } from './lib/abandoned-cart';
@@ -18,7 +19,7 @@ import catalog from './routes/catalog';
 import product from './routes/product';
 import cart from './routes/cart';
 import checkout from './routes/checkout';
-import auth from './routes/auth';
+import auth, { confirmAgain } from './routes/auth';
 import account from './routes/account';
 import search from './routes/search';
 import subscriptions from './routes/subscriptions';
@@ -80,6 +81,10 @@ app.notFound((c) =>
 );
 
 app.onError((err, c) => {
+  // A browser form whose csrf token did not match (src/lib/csrf.ts): its handler never ran.
+  if (err instanceof CsrfMismatch) {
+    return c.req.path === '/auth/magic/confirm' ? confirmAgain(c) : csrfRetryPage(c);
+  }
   console.error('app.error', {
     route: c.req.path,
     method: c.req.method,

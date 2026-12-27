@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { html } from 'hono/html';
 import { Layout } from '../views/layout';
-import { csrfToken } from '../lib/csrf';
+import { csrfToken, issueCsrfCookie } from '../lib/csrf';
 import {
   issueMagicLink,
   setMagicInitCookie,
@@ -145,28 +145,7 @@ auth.get('/auth/magic/:token', async (c) => {
     return c.html(authErrorPage(c, 'This sign-in link has expired or already been used.'));
   }
   if (resolved.needsConfirmation) {
-    return c.html(
-      Layout({
-        c,
-        noindex: true,
-        title: 'Confirm sign in',
-        children: html`
-          <section class="section">
-            <div class="container narrow-col">
-              <header class="page-header">
-                <h1>Confirm sign in</h1>
-                <p>You're signing in as <strong>${resolved.email}</strong>. Confirm to continue.</p>
-              </header>
-              <form method="post" action="/auth/magic/confirm" class="auth-form">
-                <input type="hidden" name="_csrf" value="${csrfToken(c)}">
-                <input type="hidden" name="token" value="${token}">
-                <button type="submit" class="btn btn-primary btn-large btn-block">Confirm and sign in</button>
-              </form>
-              <p class="hint hint-muted">If you didn't request this, close this page. Nothing will happen.</p>
-            </div>
-          </section>`,
-      })
-    );
+    return c.html(confirmPage(c, resolved.email, token));
   }
   // Same-browser path: consume + set session immediately.
   const consumed = await consumeMagicLink(c.env, token);
@@ -203,6 +182,55 @@ auth.post('/logout', async (c) => {
   await destroySession(c.env, c);
   return c.redirect('/', 303);
 });
+
+/** The "Confirm sign in" page; `note` is the line shown when a tap has to be made again. */
+function confirmPage(c: any, email: string, token: string, note?: string) {
+  return Layout({
+    c,
+    noindex: true,
+    title: 'Confirm sign in',
+    children: html`
+      <section class="section">
+        <div class="container narrow-col">
+          <header class="page-header">
+            <h1>Confirm sign in</h1>
+            ${note ? html`<p>${note}</p>` : ''}
+            <p>You're signing in as <strong>${email}</strong>. Confirm to continue.</p>
+          </header>
+          <form method="post" action="/auth/magic/confirm" class="auth-form">
+            <input type="hidden" name="_csrf" value="${csrfToken(c)}">
+            <input type="hidden" name="token" value="${token}">
+            <button type="submit" class="btn btn-primary btn-large btn-block">Confirm and sign in</button>
+          </form>
+          <p class="hint hint-muted">If you didn't request this, close this page. Nothing will happen.</p>
+        </div>
+      </section>`,
+  });
+}
+
+/**
+ * The answer to POST /auth/magic/confirm when its csrf token does not match (a cookie missing or
+ * replaced since the page was shown, #58): the link is not used up, and the Confirm page comes back
+ * with a fresh token. src/index.ts calls it for the csrf middleware's CsrfMismatch.
+ */
+export async function confirmAgain(c: any): Promise<Response> {
+  issueCsrfCookie(c);
+  const form = await c.req.parseBody();
+  const token = String(form.token ?? '');
+  if (!/^[A-Za-z0-9_-]{16,128}$/.test(token)) {
+    return c.html(authErrorPage(c, 'Invalid or expired link.'));
+  }
+  const ip = c.req.header('cf-connecting-ip') ?? '0.0.0.0';
+  const rl = await consume(c.env, RL_MAGIC_IP, ip);
+  if (!rl.allowed) {
+    return c.html(authErrorPage(c, 'Too many attempts. Please wait a minute.'));
+  }
+  const resolved = await resolveMagicLink(c.env, c, token);
+  if (!resolved) {
+    return c.html(authErrorPage(c, 'This sign-in link has expired or already been used.'));
+  }
+  return c.html(confirmPage(c, resolved.email, token, 'Please tap the button once more to sign in.'));
+}
 
 function authErrorPage(c: any, message: string) {
   return Layout({
