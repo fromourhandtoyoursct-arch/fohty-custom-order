@@ -127,6 +127,38 @@ test('"Use a different email" opens the form filled in, and signing in still ret
   }
 });
 
+// Catches: POST /auth/magic/confirm not clearing __Host-mlsent. A link clicked in webmail is a
+// cross-site navigation, so the SameSite Strict __Host-mlinit cookie is not sent and the customer
+// signs in through the confirm page; without the clear the sent page keeps the address for 15 minutes.
+test('signing in through the confirm page (link opened from webmail) clears the address cookie', async () => {
+  const realFetch = globalThis.fetch;
+  let mail = '';
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+    mail = String(init?.body ?? '');
+    return new Response(JSON.stringify({ id: 'm1' }), { status: 200 });
+  }) as typeof fetch;
+  env.RESEND_API_KEY = 'test-key';
+  try {
+    const login = await postLogin('bea@example.co', '/custom-order');
+    const token = /\/auth\/magic\/([A-Za-z0-9_-]+)/.exec(mail)?.[1];
+    assert.ok(token, 'no sign-in link in the email');
+    // No __Host-mlinit: the browser drops it on a cross-site click.
+    const confirm = await fetchPage(`/auth/magic/${token}`, { headers: { cookie: `__Host-csrf=${CSRF}; ${login.pair}`, 'cf-connecting-ip': '10.9.9.8' } });
+    assert.ok((await confirm.text()).includes('action="/auth/magic/confirm"'), 'GET /auth/magic without __Host-mlinit shows no confirm form');
+    const signedIn = await fetchPage('/auth/magic/confirm', {
+      method: 'POST', body: new URLSearchParams({ _csrf: CSRF, token: token! }),
+      headers: { cookie: `__Host-csrf=${CSRF}; ${login.pair}`, 'content-type': 'application/x-www-form-urlencoded', 'cf-connecting-ip': '10.9.9.8' },
+    });
+    assert.equal(signedIn.status, 303);
+    assert.equal(signedIn.headers.get('location'), '/custom-order', 'POST /auth/magic/confirm redirect');
+    const cleared = signedIn.headers.getSetCookie().find((h) => h.startsWith('__Host-mlsent='));
+    assert.match(cleared ?? '', /Max-Age=0/i, 'POST /auth/magic/confirm does not clear __Host-mlsent');
+  } finally {
+    globalThis.fetch = realFetch;
+    delete env.RESEND_API_KEY;
+  }
+});
+
 // Textual check: no layout runs in node, so the wrap rule for a long address can only be read from the stylesheet.
 test('a long address wraps on a phone', async () => {
   const { readFileSync } = await import('node:fs');
