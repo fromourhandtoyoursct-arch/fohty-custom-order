@@ -9,6 +9,7 @@ import { ensureUserHasSquareCustomer } from '../lib/customers';
 import { sha256Hex } from '../lib/crypto';
 import { formatMoneyCents } from '../lib/money';
 import { shippingTiming, STANDARD_DELIVERY, SUBSCRIPTIONS_SHIPPING_NOTE } from '../lib/shipping-timing';
+import { WATER_WAIT } from '../lib/apply-guide';
 import { INVALID_EMAIL, sendEmail } from '../lib/email';
 import { alertFirstName, sendStudioAlert } from '../lib/alerts';
 import { saveContactMessage } from '../lib/contact-messages';
@@ -145,7 +146,7 @@ subs.get('/', async (c) => {
               <div class="subs-apply">
                 ${applyStep('1', 'Start With Clean, Dry Nails', 'Wash your hands and dry thoroughly. Gently push back your cuticles, then lightly buff the surface of each natural nail to remove shine. Wipe each nail with the alcohol pad from your prep kit (included with every order) so the surface is clean, dry, and oil-free before you begin.')}
                 ${applyStep('2', 'Size & Place', "Hold each press-on against your natural nail before applying. The correct size covers your entire nail bed without overlapping the skin. Once you've matched all ten, apply a thin line of nail glue (or peel an adhesive tab and press it on) and place the press-on right at the cuticle line. Press firmly for at least 30 seconds.")}
-                ${applyStep('3', 'Smooth & Secure', 'Press from the center of the nail outward to push out any air bubbles. Hold each nail in place for the full 30 seconds before moving on. Once all ten are applied, avoid water for at least one hour so the adhesive can fully cure.')}
+                ${applyStep('3', 'Smooth & Secure', `Press from the center of the nail outward to push out any air bubbles. Hold each nail in place for the full 30 seconds before moving on. ${WATER_WAIT}`)}
                 ${applyStep('4', 'Style & Go', "You're ready to go. To extend wear, dry your hands well after washing, wear gloves for cleaning, and apply cuticle oil daily around (not under) the press-on. With glue, expect 4+ weeks of wear; with adhesive tabs, around 2 weeks.")}
               </div>
               <p class="subs-info-note">A free prep kit (file, cuticle pusher, alcohol pad, adhesive tabs) ships with every order so you have everything you need to apply your nails like a pro.</p>

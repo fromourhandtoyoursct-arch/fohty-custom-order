@@ -7,6 +7,7 @@ import { formatMoneyCents } from '../lib/money';
 import { csrfToken } from '../lib/csrf';
 import { readySetIds, readyLabel } from '../lib/ready-sets';
 import { readyTiming } from '../lib/shipping-timing';
+import { WATER_WAIT } from '../lib/apply-guide';
 import type { CatalogItem, Env, HonoVars } from '../types';
 
 const product = new Hono<{ Bindings: Env; Variables: HonoVars }>();
@@ -145,7 +146,7 @@ product.get('/:id', async (c) => {
                       <li>Select the correct nail size for each finger. If between sizes, go with the smaller one for a snug fit.</li>
                       <li>Apply nail glue or an adhesive tab to your natural nail.</li>
                       <li>Press the nail on firmly and hold for at least 30 seconds. Apply pressure from the center outward to remove air bubbles.</li>
-                      <li>Repeat for all 10 fingers. Avoid water for at least one hour after application.</li>
+                      <li>Repeat for all 10 fingers. ${WATER_WAIT}</li>
                     </ol></div>
                   </details>
                   <details class="acc-row">

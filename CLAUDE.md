@@ -162,7 +162,7 @@ Background: #3d6b4f
 - Checkmark + size line: "Petite, for teens." on a Petite set, "Kids, for pre-teens." on a Kids set (`itemSizeGroup` in src/lib/catalog.ts), else "All sizes XS through XL included."
 - Under the size line, small in sage and Jost: "Ready to ship" with "Ships in 2 to 3 business days." for a set switched on at /admin/sets, else "Made to order" with "Made by hand for you. Ships in 3 to 5 business days." (label in src/lib/ready-sets.ts, timing in src/lib/shipping-timing.ts). Gift cards, custom orders and monthly plans get no label; the product structured data does not change
 - Quantity selector + "Add to Bag" button
-- Expandable sections: How to Apply (7 steps, open by default), How to Remove (6 steps, collapsed), Nail Care Tips (4 items, collapsed)
+- Expandable sections: How to Apply (7 steps, open by default; the last is "Repeat for all 10 fingers." then "Once applied, keep your hands out of water for at least 2 to 4 hours for best adhesion.", `WATER_WAIT` in src/lib/apply-guide.ts), How to Remove (6 steps, collapsed), Nail Care Tips (4 items, collapsed)
 - NO star ratings, NO reviews, NO shape selector grid, NO size selector
 
 ### Made For You, Monthly (/subscriptions)
@@ -181,7 +181,7 @@ Background: #3d6b4f
    - "Gift a Set" (from $40) + "Gift a Subscription" (from $120)
    - Cards must be clickable, reveal forms with: Your Name, Recipient Name, Recipient Email, Delivery Date, Personal Message
    - Must connect to Square for payment and send actual emails
-5. How to Apply Our Press-Ons (anchor: #how-to-apply) — 4 expandable steps
+5. How to Apply Our Press-Ons (anchor: #how-to-apply) — 4 expandable steps; step 3 (Smooth & Secure) ends with "Once applied, keep your hands out of water for at least 2 to 4 hours for best adhesion." (`WATER_WAIT` in src/lib/apply-guide.ts)
 6. Shipping (anchor: #shipping) — informational text only (Standard $5.99, Rush $14.99). Actual shipping selection happens at checkout.
 7. Returns (anchor: #returns) — policy items
 8. Contact (anchor: #contact) — form with Name, Email, Message, Submit
